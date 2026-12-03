@@ -1,0 +1,72 @@
+# Dependencies
+node_modules/
+
+# Backups
+_backups/
+*.bak
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Font source files (extracted TTF is used)
+hgrgy.ttc
+ipaexm.ttf
+yuji_syuku.ttf
+
+# Dev scripts
+generate_mock_templates.py
+sample_suggest.html
+resize.js
+extract_font.py
+# Dev scratch / debug (not for deployment)
+debug*.js
+fix*.py
+step*.py
+check_*.py
+test_*.py
+test_*.js
+old_*.js
+old_*.html
+old2_*.html
+old_backup.pdf
+page_*.png
+compare_png.py
+render_pdf.py
+test2.py
+wait.py
+cache_bust.py
+center_pdf*.py
+center_pdf_lib.js
+clean_pdf.py
+update_gas.py
+upload_ocr_data.py
+verify_gas.py
+with_bg.*
+without_bg.*
+pdf_preview.*
+template_preview.png
+*_centered.pdf
+*_clean.pdf
+
+
+# --- v84 で追記 ---
+# GASのスクリプトIDが入るため公開しない
+.clasp.json
+gas_deploy/.clasp.json
+
+# 開発メモ・デプロイ用バッチ（GitHub Pages に置く必要がない）
+app_functions.txt
+letter組み込み指示書.md
+*.bat
+_dev/
+
+# 未使用の旧テンプレートPDF（実行時に使うのは 奉納ビラ0602.pdf のみ）
+奉納テンプレート.pdf
+奉納ビラフリー.pdf
+奉納ビラ縦.pdf
+奉納ビラ縦阡.pdf
+
+# テストの成果物
+test-results/
+playwright-report/
