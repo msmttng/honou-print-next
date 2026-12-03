@@ -63,12 +63,89 @@
         }
 
         .container {
-            max-width: 1400px;
+            max-width: 1440px;
             margin: 0 auto;
             display: grid;
-            grid-template-columns: 1fr 1fr;
+            grid-template-columns: minmax(0, 1.18fr) minmax(380px, 0.82fr);
             gap: 24px;
             align-items: start;
+        }
+
+        /* Surface Pro 等のタッチパネル＋ペン併用デバイス向け最適化 */
+        @media (any-pointer: coarse) {
+            button, .btn, select, input, label {
+                touch-action: manipulation;
+            }
+            .form-control {
+                min-height: 44px;
+            }
+            .template-btn, .stats-period-btn, .year-filter-btn, .chip {
+                min-height: 42px;
+            }
+            .record-checkbox, #selectAllCheckbox, #emptyCheck, #autoBagNoToggle {
+                width: 20px;
+                height: 20px;
+                accent-color: var(--accent);
+            }
+        }
+
+        .hybrid-input-row {
+            display: flex;
+            gap: 8px;
+            align-items: stretch;
+        }
+        .hybrid-input-row .form-control {
+            flex: 1;
+            min-width: 0;
+        }
+        .btn-past-search {
+            flex-shrink: 0;
+            padding: 0 14px;
+            min-height: 44px;
+            border-radius: 10px;
+            border: 1px solid rgba(124, 29, 42, 0.35);
+            background: rgba(124, 29, 42, 0.08);
+            color: var(--accent);
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            white-space: nowrap;
+            transition: background 0.15s ease;
+        }
+        .btn-past-search:hover {
+            background: rgba(124, 29, 42, 0.15);
+        }
+        .shortcut-hint-bar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px 14px;
+            margin-top: 10px;
+            padding: 8px 12px;
+            border-radius: 10px;
+            background: rgba(242, 236, 226, 0.7);
+            border: 1px solid var(--border-soft);
+            font-size: 12px;
+            color: var(--text-secondary);
+        }
+        .shortcut-hint-bar kbd {
+            display: inline-block;
+            padding: 1px 6px;
+            border-radius: 5px;
+            background: #fffdf9;
+            border: 1px solid #d5cabd;
+            font-family: ui-monospace, monospace;
+            font-size: 11px;
+            font-weight: 700;
+            color: var(--text-primary);
+            margin-right: 4px;
+        }
+        @media (max-width: 900px) {
+            .shortcut-hint-bar {
+                display: none;
+            }
         }
 
         /* iPad縦（768〜1024px portrait）および狭幅画面での1カラム化＆下部アクションバー表示 */
@@ -1513,9 +1590,11 @@
 
                 <div class="form-group">
                     <label for="nameInput">奉納者氏名</label>
-                    <div class="autocomplete-wrapper" style="position: relative;">
-                        <input type="text" id="nameInput" class="form-control" placeholder="タップして選択・入力..." readonly onclick="openBottomSheet('name')" onfocus="openBottomSheet('name')" style="cursor: pointer; background: #fff;">
-                        <i class="fa-solid fa-magnifying-glass" style="position: absolute; right: 14px; top: 50%; transform: translateY(-50%); color: #94a3b8; pointer-events: none;"></i>
+                    <div class="autocomplete-wrapper hybrid-input-row">
+                        <input type="text" id="nameInput" class="form-control" placeholder="直接入力 または 右の「過去検索」..." oninput="triggerAutoUpdate()" style="background: #fff;">
+                        <button type="button" class="btn-past-search" onclick="openBottomSheet('name')" title="過去名簿・リピーターから検索 (Ctrl+K)">
+                            <i class="fa-solid fa-magnifying-glass"></i> 過去検索
+                        </button>
                     </div>
                 </div>
 
@@ -1563,9 +1642,11 @@
 
                 <div class="form-group" id="amountField" style="display: none;">
                     <label id="amountLabel" for="amountInput">任意の金額 または 物品名</label>
-                    <div class="autocomplete-wrapper" id="amountAutocompleteWrapper" style="position: relative;">
-                        <input type="text" id="amountInput" class="form-control" placeholder="タップして選択..." readonly onclick="openBottomSheet('amount')" onfocus="openBottomSheet('amount')" style="cursor: pointer; background: #fff;">
-                        <i class="fa-solid fa-magnifying-glass" style="position: absolute; right: 14px; top: 50%; transform: translateY(-50%); color: #94a3b8; pointer-events: none;"></i>
+                    <div class="autocomplete-wrapper hybrid-input-row" id="amountAutocompleteWrapper">
+                        <input type="text" id="amountInput" class="form-control" placeholder="直接入力（例: 御神酒 一升）または候補検索..." oninput="triggerAutoUpdate()" style="background: #fff;">
+                        <button type="button" class="btn-past-search" onclick="openBottomSheet('amount')" title="過去の物品・金額候補から検索">
+                            <i class="fa-solid fa-magnifying-glass"></i> 候補
+                        </button>
                     </div>
                     <select id="amountSelect" class="form-control" style="display: none;" onchange="triggerAutoUpdate()">
                         <option value="壱">壱</option>
@@ -1605,6 +1686,14 @@
                     <button type="button" class="btn btn-secondary" onclick="clearFormNonDestructive()" style="flex: 0.8; min-width: 90px; padding: 14px 10px; font-size: 14px; color: var(--text-secondary); background: #f2ece2; border: 1px solid var(--border-soft); border-radius: 10px; cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 6px;">
                         <i class="fa-solid fa-eraser"></i> クリア
                     </button>
+                </div>
+
+                <!-- Surface Pro タイプカバー / PC 向けショートカット案内 -->
+                <div class="shortcut-hint-bar" aria-label="キーボードショートカット">
+                    <span><kbd>Ctrl</kbd>+<kbd>Enter</kbd> 印刷 / PDF保存</span>
+                    <span><kbd>Ctrl</kbd>+<kbd>S</kbd> 名簿のみ登録</span>
+                    <span><kbd>Ctrl</kbd>+<kbd>K</kbd> 過去検索</span>
+                    <span><kbd>Esc</kbd> モーダルを閉じる</span>
                 </div>
 
                 <!-- 微調整パネル アコーディオン (H項目) -->

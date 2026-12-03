@@ -5963,3 +5963,76 @@ async function printReceiptSingle(targetRecord = null) {
     }
 }
 
+// ==========================================
+// Surface Pro タイプカバー / PC 向けキーボードショートカット
+// ==========================================
+document.addEventListener("keydown", (e) => {
+    // IME変換中はショートカットを誤発火させない
+    if (e.isComposing || e.keyCode === 229) return;
+
+    const isMod = e.ctrlKey || e.metaKey;
+
+    // Escape: 開いているモーダル・シートを優先度順に閉じる
+    if (e.key === "Escape") {
+        const dup = document.getElementById("duplicateModalOverlay");
+        if (dup && dup.classList.contains("active")) {
+            e.preventDefault();
+            closeDuplicateModal(false);
+            return;
+        }
+        const del = document.getElementById("deleteConfirmModalOverlay");
+        if (del && del.classList.contains("active")) {
+            e.preventDefault();
+            confirmDeleteRecord(false);
+            return;
+        }
+        const csv = document.getElementById("csvImportModalOverlay");
+        if (csv && csv.classList.contains("active")) {
+            e.preventDefault();
+            closeCsvImportModal();
+            return;
+        }
+        const settings = document.getElementById("settingsModalOverlay");
+        if (settings && settings.classList.contains("active")) {
+            e.preventDefault();
+            closeSettingsModal();
+            return;
+        }
+        const sheet = document.getElementById("bottomSheet");
+        if (sheet && sheet.classList.contains("active")) {
+            e.preventDefault();
+            closeBottomSheet();
+            return;
+        }
+        const queue = document.getElementById("queueModal");
+        if (queue && queue.classList.contains("active")) {
+            e.preventDefault();
+            closeQueueModal();
+            return;
+        }
+        return;
+    }
+
+    if (!isMod) return;
+
+    const k = e.key.toLowerCase();
+    // Ctrl+K: リピーター過去検索を開く
+    if (k === "k") {
+        e.preventDefault();
+        openBottomSheet("name");
+        return;
+    }
+    // Ctrl+S: 名簿のみ登録 / 変更を保存
+    if (k === "s") {
+        e.preventDefault();
+        saveRecord();
+        return;
+    }
+    // Ctrl+Enter: 印刷 / PDF保存
+    if (e.key === "Enter") {
+        e.preventDefault();
+        printPDF();
+        return;
+    }
+});
+
