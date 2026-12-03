@@ -256,7 +256,9 @@ let currentSortField = "date";     // ソート列 ('date', 'bag', 'name', 'amou
 let currentSortOrder = "desc";     // ソート順 ('desc' | 'asc', デフォルトは日時の新しい順)
 let dbSearchQuery = "";            // リアルタイム検索クエリ
 let dbYearFilter = "this_year";    // 名簿の年度フィルタ ('this_year' | 'last_year' | 'all')
-let currentFilterChip = "all";     // 絞り込みチップ ('all', '3000', '5000', '10000', 'other_money', 'item', 'empty')
+let currentFilterChip = "all";     // 絞り込みチップ ('all', 'unprinted', '3000', '5000', '10000', 'other_money', 'item', 'empty')
+let autoPollTimer = null;          // 30秒ごとの自動受信タイマー
+let isPullingFromGAS = false;      // 受信多重実行ガード
 let recordsDisplayLimit = 50;      // 初期表示件数 (50件ずつさらに表示)
 let lastClearedFormData = null;    // クリア前のフォームデータ退避
 let isPdfGenerating = false;       // PDF生成中ガード
@@ -1241,6 +1243,10 @@ window.addEventListener("DOMContentLoaded", async () => {
     // 完了を待ってから後続処理を進める。
     await loadGasSettings();
 
+    // 自動受信 (30秒) の設定を復元
+    const savedAutoPoll = localStorage.getItem("pdf_mail_merge_auto_poll") === "true";
+    toggleAutoPoll(savedAutoPoll);
+
     // --- ここからローカルファイルチェッカー ---
     showStatus("ローカルファイル確認中...", true);
     const fileStatus = await checkRequiredFiles();
@@ -1454,6 +1460,106 @@ function tokenizeVertical(s) {
     }
 
     return tokens;
+}
+
+// --- 縦書きフォント・字間の自動縮小計算 (枠内に確実に収める) ---
+function computeVerticalFit(baseFontSize, totalTokensCount, heightPt, widthPt, charSpacingPt = 0, honorificSpacingPt = 0) {
+    let fontSize = baseFontSize;
+    let effCharSpacing = charSpacingPt;
+    let effHonorificSpacing = honorificSpacingPt;
+
+    if (totalTokensCount <= 0) {
+        return { fontSize, charSpacingPt: effCharSpacing, honorificSpacingPt: effHonorificSpacing, finalHeightPt: 0 };
+    }
+
+    const minAllowedSize = 14;
+    const gapCount = Math.max(0, totalTokensCount - 1);
+    const currentHeight = totalTokensCount * (fontSize * 1.02) + gapCount * effCharSpacing + effHonorificSpacing;
+
+    if (currentHeight > heightPt) {
+        const totalSpacing = gapCount * effCharSpacing + effHonorificSpacing;
+        const minRequiredForChars = totalTokensCount * (minAllowedSize * 1.02);
+
+        // 字間が大きすぎて分子が小さくなりすぎる場合は、字間・敬称間隔を比例縮小する
+        if ((heightPt - totalSpacing) < minRequiredForChars && totalSpacing > 0) {
+            const maxSpacingAllowed = Math.max(0, heightPt - minRequiredForChars);
+            const spacingScale = Math.min(1, maxSpacingAllowed / totalSpacing);
+            effCharSpacing = effCharSpacing * spacingScale;
+            effHonorificSpacing = effHonorificSpacing * spacingScale;
+        }
+
+        const effTotalSpacing = gapCount * effCharSpacing + effHonorificSpacing;
+        fontSize = (heightPt - effTotalSpacing) / (totalTokensCount * 1.02);
+        if (fontSize < minAllowedSize) fontSize = minAllowedSize;
+    }
+
+    if (fontSize > widthPt) {
+        fontSize = widthPt;
+    }
+
+    const finalHeightPt = totalTokensCount * (fontSize * 1.02) + gapCount * effCharSpacing + effHonorificSpacing;
+    return {
+        fontSize,
+        charSpacingPt: effCharSpacing,
+        honorificSpacingPt: effHonorificSpacing,
+        finalHeightPt
+    };
+}
+
+// --- 印刷済みステータスの解釈（互換性のため未定義・空欄は印刷済 true 扱い） ---
+function parsePrintedStatus(val) {
+    if (val === false) return false;
+    const s = String(val ?? "").trim().toLowerCase();
+    if (s === "未印刷" || s === "false" || s === "0") return false;
+    return true;
+}
+
+// --- クラウド名簿レコードの非破壊マージ判定 ---
+// localRec: ローカルIndexedDBの既存レコード（墓標 pending_delete 含む、無ければ null）
+// cloudRec: クラウド由来レコード（printedExplicit: クラウド側に印刷列の値があったか）
+function mergeCloudRecord(localRec, cloudRec) {
+    if (!localRec) {
+        const clean = Object.assign({}, cloudRec);
+        delete clean.printedExplicit;
+        return { action: "add", record: clean };
+    }
+    // ローカルの未送信・削除待ちは絶対に上書き・削除しない
+    if (localRec.sync === "pending" || localRec.sync === "pending_delete") {
+        return { action: "skip", record: localRec };
+    }
+
+    // ローカルが既に printed === true の場合、クラウドの printed 列が空でも false に戻さない
+    // クラウドの printed 列が空のときはローカルの printed 状態（未定義なら true）を維持する
+    let nextPrinted;
+    if (cloudRec.printedExplicit) {
+        nextPrinted = cloudRec.printed;
+    } else {
+        nextPrinted = (localRec.printed === false) ? false : true;
+    }
+
+    const changed =
+        String(localRec.name ?? "") !== String(cloudRec.name ?? "") ||
+        String(localRec.amount ?? "") !== String(cloudRec.amount ?? "") ||
+        String(localRec.bagNo ?? "") !== String(cloudRec.bagNo ?? "") ||
+        String(localRec.address ?? "") !== String(cloudRec.address ?? "") ||
+        String(localRec.kana ?? "") !== String(cloudRec.kana ?? "") ||
+        (localRec.printed === false) !== (nextPrinted === false);
+
+    if (!changed) {
+        return { action: "noop", record: localRec };
+    }
+
+    const updated = Object.assign({}, localRec, {
+        name: cloudRec.name,
+        amount: cloudRec.amount,
+        bagNo: cloudRec.bagNo,
+        address: cloudRec.address,
+        kana: cloudRec.kana,
+        template: cloudRec.template || localRec.template,
+        printed: nextPrinted,
+        sync: "synced"
+    });
+    return { action: "update", record: updated };
 }
 
 async function handleSetupFiles(files, status) {
@@ -2455,16 +2561,18 @@ async function generatePDF(isPrinting = false, override = null) {
                 const totalTokensCount = nameTokens.length + honorificTokens.length;
                 const charSpacingPt = mmToPt(fieldVal.char_spacing || 0.0);
 
-                // 枠の高さに収まるようにフォントサイズを縮小
-                let currentHeight_pt = totalTokensCount * (currentFontSize * 1.02) + (totalTokensCount - 1) * charSpacingPt + honorificSpacingPt;
-                if (currentHeight_pt > height_pt) {
-                    currentFontSize = (height_pt - (totalTokensCount - 1) * charSpacingPt - honorificSpacingPt) / (totalTokensCount * 1.02);
-                    const minAllowedSize = Math.max(14, baseFontSize * 0.6);
-                    if (currentFontSize < minAllowedSize) currentFontSize = minAllowedSize;
-                }
-                if (currentFontSize > width_pt) {
-                    currentFontSize = width_pt;
-                }
+                // 枠の高さに収まるようにフォントサイズ・字間を自動縮小（下限 14pt、字間過大時は比例縮小）
+                const fit = computeVerticalFit(
+                    currentFontSize,
+                    totalTokensCount,
+                    height_pt,
+                    width_pt,
+                    charSpacingPt,
+                    honorificSpacingPt
+                );
+                currentFontSize = fit.fontSize;
+                const effectiveCharSpacingPt = fit.charSpacingPt;
+                const effectiveHonorificSpacingPt = fit.honorificSpacingPt;
 
                 const boxTop = y_pt + baseFontSize;
 
@@ -2479,8 +2587,8 @@ async function generatePDF(isPrinting = false, override = null) {
                     });
                 }
 
-                const finalHeight_pt = totalTokensCount * (currentFontSize * 1.02) + (totalTokensCount - 1) * charSpacingPt + honorificSpacingPt;
-                const spacing = currentFontSize * 1.02 + charSpacingPt;
+                const finalHeight_pt = fit.finalHeightPt;
+                const spacing = currentFontSize * 1.02 + effectiveCharSpacingPt;
 
                 let currentY = boxTop - currentFontSize;
                 const valign = fieldVal.valign || "top";
@@ -2502,16 +2610,21 @@ async function generatePDF(isPrinting = false, override = null) {
 
                 for (const item of allDrawTokens) {
                     if (item.isHonorific && item.isFirstHonorific) {
-                        currentY -= honorificSpacingPt;
+                        currentY -= effectiveHonorificSpacingPt;
                     }
 
                     const token = item.token;
 
                     if (token.type === "tcu") {
                         // ★ 縦中横トークン (「（株）」等の3文字を1マスに横書きで収める)
-                        const tcuFontSize = currentFontSize * TCU_SCALE_FACTOR;
+                        let tcuFontSize = currentFontSize * TCU_SCALE_FACTOR;
                         const unitText = token.unitText;
-                        const tcuWidth = fontToUse.widthOfTextAtSize(unitText, tcuFontSize);
+                        let tcuWidth = fontToUse.widthOfTextAtSize(unitText, tcuFontSize);
+                        // 枠幅を超える場合は自動で横幅に収まるように縮小
+                        if (tcuWidth > width_pt && tcuWidth > 0) {
+                            tcuFontSize = tcuFontSize * (width_pt / tcuWidth);
+                            tcuWidth = fontToUse.widthOfTextAtSize(unitText, tcuFontSize);
+                        }
                         
                         // 1マスの中央位置
                         const drawX = x_pt - (tcuWidth / 2);
@@ -3209,9 +3322,10 @@ function saveRecord(showNotice = true) {
             existing.kana = kanaInput;
             existing.honorific = honorificVal;
             existing.sync = "pending";
-            // 編集時は元の登録日時(date)と領収書発行済みフラグ(receiptPrinted)を保持する
+            // 編集時は元の登録日時(date)・領収書発行済みフラグ(receiptPrinted)・印刷済み状態(printed)を保持する
             existing.date = existing.date || new Date().toISOString();
             existing.receiptPrinted = !!existing.receiptPrinted;
+            existing.printed = (existing.printed === false) ? false : true;
             commitBagNoUsage(existing.bagNo);
 
             idbPutRecord(existing).then(() => {
@@ -3240,6 +3354,7 @@ function saveRecord(showNotice = true) {
             kana: kanaInput,
             honorific: honorificVal,
             receiptPrinted: false,
+            printed: false,
             sync: "pending" // IndexedDB Outbox パターン
         };
 
@@ -3294,9 +3409,10 @@ async function saveRecordSilent() {
         existing.kana = kanaInput;
         existing.honorific = honorificVal;
         existing.sync = "pending";
-        // 編集時は元の登録日時(date)と領収書発行済みフラグ(receiptPrinted)を保持する
+        // 編集時は元の登録日時(date)と領収書発行済みフラグ(receiptPrinted)を保持し、印刷済み(true)にする
         existing.date = existing.date || new Date().toISOString();
         existing.receiptPrinted = !!existing.receiptPrinted;
+        existing.printed = true;
 
         const updatedRecord = existing;
         editingRecordId = null;
@@ -3327,6 +3443,7 @@ async function saveRecordSilent() {
         kana: kanaInput,
         honorific: honorificVal,
         receiptPrinted: false,
+        printed: true,
         sync: "pending"
     };
 
@@ -3475,6 +3592,25 @@ function renderTable() {
         return !(nameStr.startsWith("¥") || nameStr.startsWith("\\") || nameStr.startsWith("合計") || nameStr.startsWith("物品まとめ"));
     });
 
+    // 未印刷件数バッジ＆クイック印刷バーを更新（年度フィルタ前の全有効レコードから算出）
+    const unprintedTotalCount = validRecords.filter(r => r.printed === false).length;
+    const chipUnprinted = document.getElementById("chipUnprinted");
+    if (chipUnprinted) {
+        chipUnprinted.textContent = unprintedTotalCount > 0 ? `未印刷 (${unprintedTotalCount})` : "未印刷";
+    }
+    const unprintedBar = document.getElementById("unprintedQuickBar");
+    const btnPrintAllUnprinted = document.getElementById("btnPrintAllUnprinted");
+    const unprintedLabel = document.getElementById("unprintedQuickLabel");
+    if (unprintedBar && btnPrintAllUnprinted) {
+        if (unprintedTotalCount > 0) {
+            unprintedBar.style.display = "flex";
+            if (unprintedLabel) unprintedLabel.textContent = `未印刷の受付データが ${unprintedTotalCount}件 あります`;
+            btnPrintAllUnprinted.innerHTML = `<i class="fa-solid fa-print"></i> 未印刷 ${unprintedTotalCount}件をまとめて印刷`;
+        } else {
+            unprintedBar.style.display = "none";
+        }
+    }
+
     // 0. 年度フィルタリング（集計は上の updateDashboardStats() で dbRecords 全件から算出済み）
     if (dbYearFilter === "this_year" || dbYearFilter === "last_year") {
         const targetYear = new Date().getFullYear() - (dbYearFilter === "last_year" ? 1 : 0);
@@ -3505,6 +3641,9 @@ function renderTable() {
     // 2. 絞り込みチップフィルタリング
     if (currentFilterChip !== "all") {
         validRecords = validRecords.filter(r => {
+            if (currentFilterChip === "unprinted") {
+                return r.printed === false;
+            }
             const amtStr = String(r.amount ?? "").trim();
             const hasEmpty = amtStr.includes('[空]') || amtStr.includes('［空］') || amtStr.includes('空');
             const parsedVal = parseKanjiNumber(amtStr);
@@ -3573,6 +3712,9 @@ function renderTable() {
         const addressStr = String(r.address ?? "");
 
         const isChecked = checkedIdsBeforeRender.has(String(r.id));
+        const unprintedBadge = r.printed === false
+            ? '<span class="badge badge-unprinted" title="未印刷（名簿のみ登録）"><i class="fa-solid fa-clock"></i> 未印刷</span>'
+            : '';
         const receiptBadge = r.receiptPrinted
             ? '<span class="badge-receipt" title="領収書を発行済み"><i class="fa-solid fa-receipt"></i> 領収書済</span>'
             : '';
@@ -3581,7 +3723,7 @@ function renderTable() {
             <td style="padding: 10px; border-bottom: 1px solid #ede6da; text-align: center;"><input type="checkbox" class="record-checkbox" value="${escapeHTML(String(r.id))}" ${isChecked ? "checked" : ""} onchange="updateBatchCount()"></td>
             <td data-label="日時" style="white-space: nowrap; font-size: 13px; padding: 10px; border-bottom: 1px solid #ede6da;">${escapeHTML(dateStr)}</td>
             <td data-label="袋番号" style="font-weight: 600; padding: 10px; border-bottom: 1px solid #ede6da;">${escapeHTML(bagNoStr)}</td>
-            <td data-label="氏名" style="font-weight: bold; color: #1f1a17; padding: 10px; border-bottom: 1px solid #ede6da;">${escapeHTML(String(r.name ?? ""))}${receiptBadge}</td>
+            <td data-label="氏名" style="font-weight: bold; color: #1f1a17; padding: 10px; border-bottom: 1px solid #ede6da;">${escapeHTML(String(r.name ?? ""))}${unprintedBadge}${receiptBadge}</td>
             <td data-label="住所" style="font-size: 13px; color: #6b5e55; padding: 10px; border-bottom: 1px solid #ede6da;">${escapeHTML(addressStr)}</td>
             <td data-label="金額/物品" style="padding: 10px; border-bottom: 1px solid #ede6da;">${escapeHTML(amountStr)}</td>
             <td data-label="操作" style="text-align: center; padding: 10px; border-bottom: 1px solid #ede6da; position: sticky; right: 0; background: #fffdf9;">
@@ -3661,6 +3803,19 @@ async function reprintRecord(id) {
         }
         const filename = `奉納ビラ_${record.name || "無題"}.pdf`;
         openPdfForPrint(blob, filename);
+
+        // 印刷済みステータスに更新し、スプレッドシートへ同期する
+        record.printed = true;
+        record.sync = "pending";
+        try {
+            await idbPutRecord(record);
+            renderTable();
+            renderSyncStatus();
+            pushPendingRecords();
+        } catch (syncErr) {
+            console.warn("再印刷後の印刷済みステータス更新エラー:", syncErr);
+        }
+
         showToast(`「${record.name}」を再印刷します`);
         showStatus("再印刷準備完了", false);
     } catch (e) {
@@ -4072,6 +4227,7 @@ async function pushPendingRecords() {
                 bagNo: record.bagNo || "",
                 address: record.address || "",
                 kana: record.kana || "",
+                printed: record.printed === false ? "未印刷" : "印刷済",
                 token: token
             };
 
@@ -4337,12 +4493,13 @@ async function restoreFromGAS() {
             const record = {
                 id: recordId,
                 date: (parsedDate || new Date()).toISOString(),
-                template: r.templateType === "萬圓用" ? "10000en" : (r.templateType === "阡圓用" ? "1000en" : "free"),
+                template: inferRecordTemplate({ templateType: r.templateType, amount: amt }),
                 name: nm,
                 amount: amt,
                 bagNo: bag,
                 address: addr,
                 kana: String(r.kana ?? ""),
+                printed: parsePrintedStatus(r.printed),
                 sync: "synced"
             };
             await idbPutRecord(record);
@@ -4359,7 +4516,144 @@ async function restoreFromGAS() {
     } finally {
         if (btn) btn.innerHTML = `<i class="fa-solid fa-cloud-arrow-down"></i> 名簿フル復元`;
     }
-} 
+}
+
+// --- 非破壊の最新データ受信（スマホ受付 → PC印刷モード連携） ---
+async function pullNewRecordsFromGAS(silent = false) {
+    if (isPullingFromGAS) return;
+    if (gasAuthBlocked) {
+        if (!silent) showToast("認証エラーのため受信できません。設定を確認してください", "error");
+        return;
+    }
+    if (!navigator.onLine) {
+        if (!silent) showToast("オフラインのため受信できません", "error");
+        return;
+    }
+    if (!gasUrl) {
+        if (!silent) showToast("GASのURLを設定してください", "error");
+        return;
+    }
+    if (!gasSettingsLoaded) return;
+
+    isPullingFromGAS = true;
+    const btn = document.getElementById("btnPullGAS");
+    if (btn && !silent) btn.classList.add("syncing");
+
+    try {
+        const fetchUrl = withAuthParam(gasUrl + (gasUrl.includes("?") ? "&" : "?") + "mode=restore&t=" + Date.now());
+        const response = await fetch(fetchUrl);
+        const data = await response.json();
+        if (data.error) {
+            const err = new Error(data.error);
+            err.code = data.code || "";
+            throw err;
+        }
+
+        const cloudList = data.records || [];
+        // 墓標(pending_delete)や未送信(pending)を含め、ローカルの全レコードを取得して非破壊マージする
+        const allLocal = await idbGetAllRecords();
+        const localMap = new Map(allLocal.map(rec => [String(rec.id), rec]));
+
+        let addedCount = 0;
+        let addedUnprintedCount = 0;
+        let updatedCount = 0;
+
+        for (let i = 0; i < cloudList.length; i++) {
+            const r = cloudList[i];
+            const nm = String(r.name ?? "").trim();
+            if (!nm || nm.startsWith("¥") || nm.startsWith("\\") || nm.startsWith("合計") || nm.startsWith("物品まとめ")) continue;
+
+            const parsedDate = parseFlexibleDate(r.timestamp);
+            const bag = String(r.bagNo ?? "");
+            const addr = String(r.address ?? "");
+            const amt = String(r.amount ?? "");
+            const recordId = String(r.id || stableIdFromRow(String(r.timestamp || ""), nm, amt, bag, addr, i));
+            const rawPrinted = r.printed;
+            const printedExplicit = rawPrinted !== undefined && rawPrinted !== null && String(rawPrinted).trim() !== "";
+            const cloudRec = {
+                id: recordId,
+                date: (parsedDate || new Date()).toISOString(),
+                template: inferRecordTemplate({ templateType: r.templateType, amount: amt }),
+                name: nm,
+                amount: amt,
+                bagNo: bag,
+                address: addr,
+                kana: String(r.kana ?? ""),
+                printed: parsePrintedStatus(rawPrinted),
+                printedExplicit: printedExplicit,
+                sync: "synced"
+            };
+
+            const existing = localMap.get(recordId) || null;
+            const res = mergeCloudRecord(existing, cloudRec);
+
+            if (res.action === "add") {
+                await idbPutRecord(res.record);
+                localMap.set(recordId, res.record);
+                dbRecords.push(res.record);
+                addedCount++;
+                if (res.record.printed === false) addedUnprintedCount++;
+            } else if (res.action === "update") {
+                await idbPutRecord(res.record);
+                localMap.set(recordId, res.record);
+                const memIdx = dbRecords.findIndex(x => String(x.id) === recordId);
+                if (memIdx !== -1) {
+                    dbRecords[memIdx] = res.record;
+                } else {
+                    dbRecords.push(res.record);
+                }
+                updatedCount++;
+            }
+        }
+
+        if (addedCount > 0 || updatedCount > 0) {
+            renderTable();
+            buildSuggestData();
+            maybeRefreshDefaultBagNo();
+        }
+        await markSynced();
+
+        if (addedCount > 0) {
+            const unprintedNote = addedUnprintedCount > 0 ? `（うち未印刷 ${addedUnprintedCount}件）` : "";
+            showToast(`新着 ${addedCount}件を受信しました${unprintedNote}`);
+        } else if (updatedCount > 0) {
+            if (!silent) showToast(`${updatedCount}件の更新を受信しました`);
+        } else {
+            if (!silent) showToast("最新の状態です");
+        }
+    } catch (e) {
+        if (e.code === "unauthorized") handleGasAuthError();
+        if (!silent) showToast("受信失敗: " + e.message, "error");
+        else console.warn("自動受信エラー:", e);
+    } finally {
+        isPullingFromGAS = false;
+        if (btn) btn.classList.remove("syncing");
+    }
+}
+
+// --- 30秒ごとの自動受信トグル ---
+function toggleAutoPoll(enabled) {
+    const isOn = !!enabled;
+    try {
+        localStorage.setItem("pdf_mail_merge_auto_poll", isOn ? "true" : "false");
+    } catch (e) { /* noop */ }
+
+    const toggleEl = document.getElementById("autoPollToggle");
+    if (toggleEl) toggleEl.checked = isOn;
+
+    if (autoPollTimer) {
+        clearInterval(autoPollTimer);
+        autoPollTimer = null;
+    }
+
+    if (isOn) {
+        autoPollTimer = setInterval(() => {
+            if (!document.hidden) {
+                pullNewRecordsFromGAS(true);
+            }
+        }, 30000);
+    }
+}
 
 // ==========================================
 // ボトムシート（サジェストUI）制御ロジック
@@ -4757,7 +5051,7 @@ function batchCreateLetter() {
     window.location.href = `letter.html?mode=orei&ids=${encodeURIComponent(selectedIds.join(","))}`;
 }
 
-// 一括印刷
+// 一括印刷（チェックボックス選択分）
 async function batchPrint() {
     if (batchPrintRunning) return;
 
@@ -4769,22 +5063,64 @@ async function batchPrint() {
         return;
     }
 
+    const targets = selectedIds
+        .map(id => dbRecords.find(r => String(r.id) === String(id)))
+        .filter(Boolean);
+    await batchPrintRecords(targets);
+}
+
+// 未印刷レコードをすべてまとめて一括印刷
+async function printAllUnprintedRecords() {
+    if (batchPrintRunning) return;
+
+    const unprinted = dbRecords.filter(r => {
+        const nameStr = String(r.name ?? "").trim();
+        if (nameStr.startsWith("¥") || nameStr.startsWith("\\") || nameStr.startsWith("合計") || nameStr.startsWith("物品まとめ")) {
+            return false;
+        }
+        return r.printed === false;
+    });
+
+    if (unprinted.length === 0) {
+        showToast('未印刷のレコードはありません');
+        return;
+    }
+
+    // 受付順（日時の古い順）に並べて印刷する
+    unprinted.sort((a, b) => {
+        const da = recordDate(a);
+        const db = recordDate(b);
+        return (da ? da.getTime() : 0) - (db ? db.getTime() : 0);
+    });
+
+    await batchPrintRecords(unprinted);
+}
+
+// 指定レコード配列を一括PDF結合印刷し、印刷済みステータスへ更新・同期する
+async function batchPrintRecords(targetRecords) {
+    if (batchPrintRunning) return;
+    if (!targetRecords || targetRecords.length === 0) {
+        showToast('印刷するレコードがありません', 'error');
+        return;
+    }
+
     batchPrintRunning = true;
     batchPrintAbort = false;
-    showBatchProgress(selectedIds.length);
-    showStatus(`一括印刷: ${selectedIds.length}件のPDFを生成中...`, true);
+    showBatchProgress(targetRecords.length);
+    showStatus(`一括印刷: ${targetRecords.length}件のPDFを生成中...`, true);
 
     let generatedCount = 0;
+    const printedRecords = [];
     try {
         const mergedPdf = await PDFLib.PDFDocument.create();
 
-        for (let i = 0; i < selectedIds.length; i++) {
+        for (let i = 0; i < targetRecords.length; i++) {
             if (batchPrintAbort) break;
 
-            const record = dbRecords.find(r => r.id === selectedIds[i]);
+            const record = targetRecords[i];
             if (!record) continue;
 
-            showStatus(`一括印刷: ${i + 1}/${selectedIds.length} 件目を処理中...`, true);
+            showStatus(`一括印刷: ${i + 1}/${targetRecords.length} 件目を処理中...`, true);
 
             // イベントループにマクロタスクとして制御を戻し、中断ボタンのクリックを処理できるようにする
             // （generatePDF内のawaitはマイクロタスクのため、これが無いと中断が効かない）
@@ -4804,9 +5140,10 @@ async function batchPrint() {
                 const copiedPages = await mergedPdf.copyPages(srcDoc, srcDoc.getPageIndices());
                 copiedPages.forEach(page => mergedPdf.addPage(page));
                 generatedCount++;
+                printedRecords.push(record);
             }
 
-            updateBatchProgress(i + 1, selectedIds.length);
+            updateBatchProgress(i + 1, targetRecords.length);
         }
 
         if (mergedPdf.getPageCount() === 0) {
@@ -4828,8 +5165,22 @@ async function batchPrint() {
         const blob = new Blob([mergedBytes], { type: 'application/pdf' });
         const filename = `奉納ビラ一括_${generatedCount}件_${new Date().toISOString().slice(0,10)}.pdf`;
         openPdfForPrint(blob, filename);
-        showToast(`${generatedCount}件のPDFを一括印刷します`);
 
+        // 印刷対象になったレコードをすべて printed: true に更新し、スプレッドシートへ同期する
+        for (const rec of printedRecords) {
+            rec.printed = true;
+            rec.sync = "pending";
+            try {
+                await idbPutRecord(rec);
+            } catch (putErr) {
+                console.warn("一括印刷後の印刷済みステータス保存エラー:", putErr);
+            }
+        }
+        renderTable();
+        renderSyncStatus();
+        pushPendingRecords();
+
+        showToast(`${generatedCount}件のPDFを一括印刷します`);
         showStatus('一括印刷完了', false);
 
     } catch (e) {
@@ -5286,6 +5637,10 @@ async function sendSingleQueueItem(id, kind) {
                 templateType: templateTypeStr,
                 name: record.name,
                 amount: record.amount,
+                bagNo: record.bagNo || "",
+                address: record.address || "",
+                kana: record.kana || "",
+                printed: record.printed === false ? "未印刷" : "印刷済",
                 token: token
             });
             record.sync = "synced";

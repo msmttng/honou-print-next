@@ -23,6 +23,9 @@ const fns = loadAppFunctions([
     "shiftRangeOneYear",
     "filterRecordsByRange",
     "recordDate",
+    "computeVerticalFit",
+    "parsePrintedStatus",
+    "mergeCloudRecord",
 ]);
 
 // withAuthParam / withAuthPayload はグローバル変数 gasSharedToken を参照するため、
@@ -50,6 +53,9 @@ const REQUIRED = [
     "shiftRangeOneYear",
     "filterRecordsByRange",
     "recordDate",
+    "computeVerticalFit",
+    "parsePrintedStatus",
+    "mergeCloudRecord",
 ];
 describe("app.js からの関数抽出", () => {
     it("対象の全関数が抽出できている", () => {
@@ -796,5 +802,109 @@ describe("commitBagNoUsage", () => {
     it("空文字・undefinedは無視される（例外を投げない）", () => {
         expect(() => bagFns.commitBagNoUsage("")).not.toThrow();
         expect(() => bagFns.commitBagNoUsage(undefined)).not.toThrow();
+    });
+});
+
+describe("computeVerticalFit（縦書きフォント・字間の自動縮小）", () => {
+    it("枠内に収まる場合は元のフォントサイズ・字間を維持する", () => {
+        const res = fns.computeVerticalFit(48, 5, 420, 80, 2, 4);
+        expect(res.fontSize).toBe(48);
+        expect(res.charSpacingPt).toBe(2);
+        expect(res.honorificSpacingPt).toBe(4);
+        expect(res.finalHeightPt).toBeLessThanOrEqual(420);
+    });
+
+    it("11文字以上の長い社名・団体名でも旧下限(base*0.6)を超えて14ptまで縮小し枠内に収める", () => {
+        // baseFontSize=48 の場合、旧仕様では 48*0.6=28.8pt で止まり枠を突き抜けていた
+        const res = fns.computeVerticalFit(48, 15, 340, 80, 0, 0);
+        expect(res.fontSize).toBeLessThan(28.8);
+        expect(res.fontSize).toBeGreaterThanOrEqual(14);
+        expect(res.finalHeightPt).toBeLessThanOrEqual(340 + 0.001);
+    });
+
+    it("字間が大きすぎる場合は字間・敬称間隔も比例縮小して確実に枠内に収める", () => {
+        // 15文字、height=280pt、字間=14pt (計196pt) → 字間そのままでは分子84ptで破綻するケース
+        const res = fns.computeVerticalFit(48, 15, 280, 80, 14, 10);
+        expect(res.charSpacingPt).toBeLessThan(14);
+        expect(res.honorificSpacingPt).toBeLessThan(10);
+        expect(res.fontSize).toBeGreaterThanOrEqual(14);
+        expect(res.finalHeightPt).toBeLessThanOrEqual(280 + 0.001);
+    });
+
+    it("枠幅より大きいフォントサイズは枠幅にクランプされる", () => {
+        const res = fns.computeVerticalFit(60, 3, 400, 40, 0, 0);
+        expect(res.fontSize).toBe(40);
+    });
+});
+
+describe("parsePrintedStatus（印刷済みステータス判定）", () => {
+    it("明示的な未印刷表記・false・0 は false（未印刷）", () => {
+        expect(fns.parsePrintedStatus(false)).toBe(false);
+        expect(fns.parsePrintedStatus("未印刷")).toBe(false);
+        expect(fns.parsePrintedStatus("false")).toBe(false);
+        expect(fns.parsePrintedStatus("FALSE")).toBe(false);
+        expect(fns.parsePrintedStatus("0")).toBe(false);
+    });
+
+    it("印刷済・空文字・undefined・true は互換性のため true（印刷済）", () => {
+        expect(fns.parsePrintedStatus(true)).toBe(true);
+        expect(fns.parsePrintedStatus("印刷済")).toBe(true);
+        expect(fns.parsePrintedStatus("")).toBe(true);
+        expect(fns.parsePrintedStatus(undefined)).toBe(true);
+        expect(fns.parsePrintedStatus(null)).toBe(true);
+    });
+});
+
+describe("mergeCloudRecord（非破壊クラウド受信マージ）", () => {
+    const baseCloud = {
+        id: "rec_1",
+        date: "2026-12-03T10:00:00.000Z",
+        template: "10000en",
+        name: "羽田 太郎",
+        amount: "金壱萬圓也",
+        bagNo: "1203-001",
+        address: "東京都大田区羽田1-1-1",
+        kana: "ハネダ タロウ",
+        printed: false,
+        printedExplicit: true,
+        sync: "synced",
+    };
+
+    it("ローカルに無い新規レコードは add される（printedExplicit は除去）", () => {
+        const res = fns.mergeCloudRecord(null, baseCloud);
+        expect(res.action).toBe("add");
+        expect(res.record.printed).toBe(false);
+        expect("printedExplicit" in res.record).toBe(false);
+    });
+
+    it("ローカルの pending / pending_delete は絶対に上書きしない（skip）", () => {
+        const pendingLocal = { id: "rec_1", name: "ローカル編集", sync: "pending", printed: true };
+        const deleteLocal = { id: "rec_1", name: "削除待ち", sync: "pending_delete", printed: true };
+        expect(fns.mergeCloudRecord(pendingLocal, baseCloud).action).toBe("skip");
+        expect(fns.mergeCloudRecord(deleteLocal, baseCloud).action).toBe("skip");
+    });
+
+    it("ローカルが synced かつ printed:true のとき、クラウドの printed 列が空でも false に戻さない", () => {
+        const syncedLocal = {
+            id: "rec_1", name: "羽田 太郎", amount: "金壱萬圓也",
+            bagNo: "1203-001", address: "東京都大田区羽田1-1-1", kana: "ハネダ タロウ",
+            printed: true, sync: "synced",
+        };
+        const cloudEmptyPrinted = Object.assign({}, baseCloud, { printed: true, printedExplicit: false });
+        const res = fns.mergeCloudRecord(syncedLocal, cloudEmptyPrinted);
+        expect(res.action).toBe("noop");
+        expect(res.record.printed).toBe(true);
+    });
+
+    it("ローカルが synced かつ printed:false のとき、クラウドが印刷済に変わっていれば update する", () => {
+        const syncedLocal = {
+            id: "rec_1", name: "羽田 太郎", amount: "金壱萬圓也",
+            bagNo: "1203-001", address: "東京都大田区羽田1-1-1", kana: "ハネダ タロウ",
+            printed: false, sync: "synced",
+        };
+        const cloudPrinted = Object.assign({}, baseCloud, { printed: true, printedExplicit: true });
+        const res = fns.mergeCloudRecord(syncedLocal, cloudPrinted);
+        expect(res.action).toBe("update");
+        expect(res.record.printed).toBe(true);
     });
 });

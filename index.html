@@ -958,6 +958,79 @@
             vertical-align: middle;
         }
 
+        .badge-unprinted {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            margin-left: 6px;
+            padding: 2px 8px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 700;
+            background: #fef3c7;
+            color: #b45309;
+            border: 1px solid #f59e0b;
+            vertical-align: middle;
+        }
+
+        .auto-poll-toggle {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 0 12px;
+            height: 38px;
+            border-radius: 8px;
+            border: 1px solid var(--border-soft);
+            background: #fffdf9;
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--text-primary);
+            cursor: pointer;
+            user-select: none;
+            white-space: nowrap;
+        }
+        .auto-poll-toggle input[type="checkbox"] {
+            accent-color: var(--accent);
+            width: 16px;
+            height: 16px;
+            cursor: pointer;
+        }
+        #btnPullGAS.syncing i {
+            animation: spin 1s linear infinite;
+        }
+
+        .unprinted-quick-bar {
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 10px;
+            padding: 10px 14px;
+            margin-bottom: 12px;
+            border-radius: 10px;
+            background: #fffbeb;
+            border: 1px solid #fcd34d;
+            color: #92400e;
+        }
+        .btn-print-unprinted {
+            background: #d97706;
+            color: #ffffff;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            box-shadow: 0 2px 8px rgba(217, 119, 6, 0.25);
+            transition: background 0.15s ease;
+        }
+        .btn-print-unprinted:hover {
+            background: #b45309;
+        }
+
         .action-btns {
             display: flex;
             gap: 8px;
@@ -1949,6 +2022,12 @@
                         <input type="text" id="dbSearchInput" class="form-control" placeholder="氏名・読み・住所・金額・袋番号で検索..." oninput="handleDbSearchInput()" style="padding-right: 36px; height: 38px; border-radius: 8px;">
                         <i class="fa-solid fa-magnifying-glass" style="position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: #94a3b8; pointer-events: none;"></i>
                     </div>
+                    <button type="button" id="btnPullGAS" class="btn btn-secondary" onclick="pullNewRecordsFromGAS(false)" style="padding: 9px 14px; font-size: 13px; height: 38px; border-radius: 8px; font-weight: 600;">
+                        <i class="fa-solid fa-rotate"></i> 最新を受信
+                    </button>
+                    <label class="auto-poll-toggle" title="30秒ごとにスプレッドシートから新着データを自動受信します">
+                        <input type="checkbox" id="autoPollToggle" onchange="toggleAutoPoll(this.checked)"> 自動受信 (30秒)
+                    </label>
                     <button type="button" class="btn btn-secondary" onclick="openCsvImportModal()" style="padding: 9px 14px; font-size: 13px; height: 38px; border-radius: 8px; font-weight: 600;">
                         <i class="fa-solid fa-file-import"></i> CSV取込
                     </button>
@@ -1964,6 +2043,16 @@
                 <button type="button" class="chip active" data-year="this_year" onclick="setDbYearFilter('this_year')">今年</button>
                 <button type="button" class="chip" data-year="last_year" onclick="setDbYearFilter('last_year')">昨年</button>
                 <button type="button" class="chip" data-year="all" onclick="setDbYearFilter('all')">全期間</button>
+            </div>
+
+            <!-- 未印刷クイックバー（未印刷が1件以上あるときのみ表示） -->
+            <div id="unprintedQuickBar" class="unprinted-quick-bar">
+                <span style="font-size: 13px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px;">
+                    <i class="fa-solid fa-clock"></i> <span id="unprintedQuickLabel">未印刷の受付データがあります</span>
+                </span>
+                <button type="button" id="btnPrintAllUnprinted" class="btn-print-unprinted" onclick="printAllUnprintedRecords()">
+                    <i class="fa-solid fa-print"></i> 未印刷をまとめて印刷
+                </button>
             </div>
 
             <!-- 一括操作バー（チェックボックスが1件以上選択されているときのみ表示） -->
@@ -1997,6 +2086,7 @@
             <!-- 絞り込みチップ -->
             <div class="filter-chips" id="filterChipsContainer" style="margin-bottom: 14px;">
                 <button type="button" class="chip active" data-chip="all" onclick="setFilterChip('all')">全て</button>
+                <button type="button" class="chip" id="chipUnprinted" data-chip="unprinted" data-filter="unprinted" onclick="setFilterChip('unprinted')">未印刷</button>
                 <button type="button" class="chip" data-chip="3000" onclick="setFilterChip('3000')">¥3,000</button>
                 <button type="button" class="chip" data-chip="5000" onclick="setFilterChip('5000')">¥5,000</button>
                 <button type="button" class="chip" data-chip="10000" onclick="setFilterChip('10000')">¥10,000</button>

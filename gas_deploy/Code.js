@@ -26,10 +26,11 @@ var COL_ALIASES = {
   bag:    ["奉納袋番号", "袋番号", "番号"],
   addr:   ["住所"],
   disp:   ["表示用金額", "数値化金額"],
-  kana:   ["読み仮名", "ふりがな", "カナ", "よみ"]
+  kana:   ["読み仮名", "ふりがな", "カナ", "よみ"],
+  printed: ["印刷済み", "印刷状態", "印刷"]
 };
 // 標準配置 (1始まりの列番号)
-var COL_FALLBACK = { ts:1, name:2, amount:3, id:4, token:5, bag:6, addr:7, disp:8, item:0, kana:0 };
+var COL_FALLBACK = { ts:1, name:2, amount:3, id:4, token:5, bag:6, addr:7, disp:8, item:0, kana:0, printed:0 };
 
 function normHeader(s) {
   return (s === null || s === undefined) ? "" : s.toString().replace(/[\s　]/g, "").toLowerCase();
@@ -37,7 +38,7 @@ function normHeader(s) {
 
 /** ヘッダー行から列番号(1始まり)を解決。見つからない項目は 0。 */
 function resolveCols(sheet) {
-  var cols = { ts:0, name:0, amount:0, item:0, id:0, token:0, bag:0, addr:0, disp:0, kana:0 };
+  var cols = { ts:0, name:0, amount:0, item:0, id:0, token:0, bag:0, addr:0, disp:0, kana:0, printed:0 };
   var lastCol = sheet.getLastColumn();
   var found = 0;
   if (lastCol >= 1) {
@@ -119,7 +120,8 @@ function doGet(e) {
             id: pick(row, C.id),
             bagNo: pick(row, C.bag),
             address: pick(row, C.addr),
-            kana: C.kana ? pick(row, C.kana) : ""
+            kana: C.kana ? pick(row, C.kana) : "",
+            printed: C.printed ? pick(row, C.printed) : ""
           });
         }
       }
@@ -256,11 +258,14 @@ function doPost(e) {
     const amountCell = (isItem && C.item) ? "" : rawAmount;
     const itemCell   = (isItem && C.item) ? rawAmount : (C.item ? "" : null);
 
+    const printedVal = (params.printed !== undefined && params.printed !== "") ? params.printed : null;
+
     const writeMap = [
       [C.ts, timestamp], [C.name, name], [C.amount, amountCell],
       [C.item, itemCell],
       [C.id, reqId], [C.token, token], [C.bag, bagNo],
-      [C.addr, address], [C.disp, formattedAmount], [C.kana, kana]
+      [C.addr, address], [C.disp, formattedAmount], [C.kana, kana],
+      [C.printed, printedVal]
     ];
     for (let w = 0; w < writeMap.length; w++) {
       const colIdx = writeMap[w][0];
