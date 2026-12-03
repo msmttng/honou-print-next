@@ -340,7 +340,10 @@ function loadSenderSettings() {
 }
 
 function val(id) { const el = document.getElementById(id); return el ? el.value : ""; }
-function escapeHTML(s) { return (s || "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
+function escapeHTML(s) {
+  if (s === null || s === undefined) return "";
+  return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#039;");
+}
 
 // ================= 御礼状テンプレート（仮・後日差し替え可） =================
 const OREI_TEMPLATES = {

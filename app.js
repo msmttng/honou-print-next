@@ -3742,7 +3742,12 @@ async function batchDeleteRecords() {
         }
     }
     dbRecords = dbRecords.filter(r => !selectedIds.includes(r.id));
+    if (editingRecordId && selectedIds.includes(editingRecordId)) {
+        editingRecordId = null;
+        updateEditModeUI(null);
+    }
     renderTable();
+    renderSyncStatus();
     updateBatchCount();
     showToast(`${selectedIds.length}件を名簿から削除しました`);
     pushPendingRecords();
