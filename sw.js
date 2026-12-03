@@ -3,11 +3,11 @@
 // ASSETS_TO_CACHE 内の app.js?v=（この下） / index.html の <script src="app.js?v="> /
 // index.html フッターの表示バージョン の5箇所を必ず揃えること。
 // 揃えないと、端末に古いGASコード（gas_script.js）が配られ続ける事故になる。
-const CACHE_NAME = 'honou-print-v85';
+const CACHE_NAME = 'honou-print-next-v86';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
-  './app.js?v=85',
+  './app.js?v=86',
   './letter.html',
   './gas_script.js',
   './templates_config.json',

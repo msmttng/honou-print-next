@@ -1,11 +1,11 @@
 {
-  "name": "奉納ビラ 印刷＆名簿管理",
-  "short_name": "奉納ビラ",
+  "name": "奉納ビラ印刷 Next",
+  "short_name": "奉納ビラNext",
   "description": "奉納ビラの差し込み印刷と名簿管理システム",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#fdfbfb",
-  "theme_color": "#4f46e5",
+  "background_color": "#f7f4ee",
+  "theme_color": "#7c1d2a",
   "orientation": "portrait",
   "icons": [
     {

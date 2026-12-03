@@ -235,7 +235,7 @@ if (pdfjsLib) {
 
 // --- 定数・グローバル変数 ---
 const FONT_URL = "hgs_gyoshotai.ttf"; // HGS行書体（TTCから抽出したTTF形式）を使用
-const APP_VERSION = "85"; // index.html の <script src="app.js?v=XX"> と同期させること
+const APP_VERSION = "86"; // index.html の <script src="app.js?v=XX"> と同期させること
 // 注: templates_config.json が実行時設定の正本。取得失敗時のみ app.js の getFallbackConfig() にフォールバックする。
 
 let currentTemplate = "10000en";
@@ -251,16 +251,18 @@ let dbRecords = [];            // 名簿レコード一覧 (LocalStorage保存�
 let autoUpdateTimer = null;    // リアルタイムプレビュー用デバウンスタイマー
 let isAppReady = false;        // アプリケーション（DB等）の初期化完了フラグ
 
-// --- v52 UI/UX 全面改善 用 グローバル状態 ---
+// --- v52/v86 UI/UX グローバル状態 ---
 let currentSortField = "date";     // ソート列 ('date', 'bag', 'name', 'amount')
 let currentSortOrder = "desc";     // ソート順 ('desc' | 'asc', デフォルトは日時の新しい順)
 let dbSearchQuery = "";            // リアルタイム検索クエリ
+let dbYearFilter = "this_year";    // 名簿の年度フィルタ ('this_year' | 'last_year' | 'all')
 let currentFilterChip = "all";     // 絞り込みチップ ('all', '3000', '5000', '10000', 'other_money', 'item', 'empty')
 let recordsDisplayLimit = 50;      // 初期表示件数 (50件ずつさらに表示)
 let lastClearedFormData = null;    // クリア前のフォームデータ退避
 let isPdfGenerating = false;       // PDF生成中ガード
 let pendingPdfUpdate = false;      // PDF生成後追い要求
 let duplicatePendingAction = null; // 重複確認モーダルのコールバック
+let deletePendingResolver = null;  // 削除確認モーダルのPromiseリゾルバ
 
 // --- 住所・郵便番号自動補完辞書 (町名の長い順 ZIP_DICT) ---
 const ZIP_DICT = [
@@ -442,15 +444,13 @@ function kanaNormalize(str) {
     return s;
 }
 
-// アクションボタン付きカスタムトースト
+// 多ボタン対応アクション付きカスタムトースト
 // duration=0（常駐表示）のトーストは、後から別のトーストに上書きされて消えても
 // 「二度と表示されない」状態にならないよう、上書きしたトーストが消えた時点で復元する。
 let pendingPersistentToastRestore = null;
-function showToastWithAction(message, actionLabel, actionCallback, duration = 5000) {
+function showToastWithActions(message, actions = [], duration = 5000) {
     const existing = document.getElementById("customToast");
     if (existing) {
-        // これから作る新しいトーストが、既存の常駐トーストとは別物の場合のみ復元予約する
-        // （同一の常駐トースト自身を作り直すケース＝復元処理そのものでは予約しない）
         if (existing._persistentRestore && duration > 0) {
             pendingPersistentToastRestore = existing._persistentRestore;
         }
@@ -464,18 +464,21 @@ function showToastWithAction(message, actionLabel, actionCallback, duration = 50
         bottom: 24px;
         left: 50%;
         transform: translateX(-50%);
-        background: rgba(15, 23, 42, 0.92);
+        background: rgba(31, 26, 23, 0.94);
         backdrop-filter: blur(8px);
         color: #ffffff;
-        padding: 12px 22px;
-        border-radius: 30px;
+        padding: 12px 20px;
+        border-radius: 28px;
         font-size: 14px;
         font-weight: 600;
         z-index: 20000;
-        box-shadow: 0 10px 25px rgba(0,0,0,0.25);
+        box-shadow: 0 10px 25px rgba(31, 26, 23, 0.28);
         display: flex;
         align-items: center;
-        gap: 12px;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 8px;
+        max-width: calc(100vw - 24px);
         transition: opacity 0.3s, transform 0.3s;
     `;
 
@@ -483,13 +486,10 @@ function showToastWithAction(message, actionLabel, actionCallback, duration = 50
     msgSpan.textContent = message;
     toast.appendChild(msgSpan);
 
-    // このトースト自身が常駐（duration=0）の場合、自分を復元する関数を持たせておく
-    // （他のトーストに上書きされた際、そのトーストの表示が終わったら再表示できるようにする）
     if (duration === 0) {
-        toast._persistentRestore = () => showToastWithAction(message, actionLabel, actionCallback, duration);
+        toast._persistentRestore = () => showToastWithActions(message, actions, duration);
     }
 
-    // このトーストの表示が終わった後、上書きしてしまった常駐トーストがあれば復元する
     const restorePendingPersistentToast = () => {
         if (pendingPersistentToastRestore) {
             const restore = pendingPersistentToastRestore;
@@ -498,17 +498,20 @@ function showToastWithAction(message, actionLabel, actionCallback, duration = 50
         }
     };
 
-    if (actionLabel && actionCallback) {
+    const actionList = Array.isArray(actions) ? actions : [];
+    actionList.forEach(act => {
+        if (!act || !act.label || typeof act.onClick !== "function") return;
         const btn = document.createElement("button");
-        btn.className = "toast-action-btn";
-        btn.textContent = actionLabel;
+        btn.type = "button";
+        btn.className = "toast-action-btn" + (act.primary ? " primary" : "");
+        btn.textContent = act.label;
         btn.onclick = () => {
             toast.remove();
             if (duration > 0) restorePendingPersistentToast();
-            actionCallback();
+            act.onClick();
         };
         toast.appendChild(btn);
-    }
+    });
 
     document.body.appendChild(toast);
 
@@ -521,6 +524,13 @@ function showToastWithAction(message, actionLabel, actionCallback, duration = 50
             }
         }, duration);
     }
+}
+
+function showToastWithAction(message, actionLabel, actionCallback, duration = 5000) {
+    const actions = (actionLabel && actionCallback)
+        ? [{ label: actionLabel, onClick: actionCallback }]
+        : [];
+    showToastWithActions(message, actions, duration);
 }
 
 // 「金額集計に含めない」スタイル更新
@@ -625,38 +635,52 @@ function findBagNoConflict(bagNo, excludeId) {
     }) || null;
 }
 
-// レコードID指定削除 (トースト［取り消す］用)
+// レコードID指定削除 (トースト［取り消す］用: 墓標方式へ統一しオフライン削除もクラウドへ伝搬)
 async function deleteRecordById(id) {
     if (!id) return;
     try {
-        await idbDeleteRecord(id);
+        const record = dbRecords.find(r => r.id === id);
         dbRecords = dbRecords.filter(r => r.id !== id);
-        
-        if (gasUrl) {
-            sendToGAS({ action: "delete", id: id }).catch(e => console.warn("GAS削除同期失敗:", e));
+
+        if (record) {
+            record.sync = "pending_delete";
+            await idbPutRecord(record);
+        } else {
+            await idbDeleteRecord(id);
+        }
+
+        if (editingRecordId === id) {
+            editingRecordId = null;
+            updateEditModeUI(null);
         }
 
         renderTable();
-        updateDashboardStats();
+        renderSyncStatus();
         showToast("名簿登録を取り消しました");
+        pushPendingRecords();
     } catch (e) {
         console.error("レコード削除失敗:", e);
     }
 }
 
-// 同日重複登録チェック ＆ モーダル (F項目)
-function checkDuplicateToday(name) {
+// 同日重複登録チェック ＆ モーダル (excludeId除外 + recordDateベース)
+function checkDuplicateToday(name, excludeId = null) {
     if (!name) return false;
     const cleanName = name.trim();
     if (!cleanName) return false;
 
-    const todayStr = new Date().toLocaleDateString('ja-JP');
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = now.getMonth();
+    const d = now.getDate();
+
     return dbRecords.some(r => {
-        if (!r.name) return false;
-        const rName = r.name.trim();
-        if (rName !== cleanName) return false;
-        const rDate = r.timestamp || r.date || "";
-        return rDate.includes(todayStr) || (new Date(rDate).toLocaleDateString('ja-JP') === todayStr);
+        if (!r || !r.name) return false;
+        if (excludeId && r.id === excludeId) return false;
+        if (r.name.trim() !== cleanName) return false;
+        const rd = recordDate(r);
+        if (!rd) return false;
+        return rd.getFullYear() === y && rd.getMonth() === m && rd.getDate() === d;
     });
 }
 
@@ -669,6 +693,14 @@ function showDuplicateModal(name, onConfirm) {
     if (modal && overlay) {
         modal.classList.add("active");
         overlay.classList.add("active");
+    } else {
+        // フォールバック
+        const ok = confirm(`「${name}」様は本日すでに名簿へ登録されています。\nこのまま続行してもよろしいですか？`);
+        if (duplicatePendingAction) {
+            const cb = duplicatePendingAction;
+            duplicatePendingAction = null;
+            cb(ok);
+        }
     }
 }
 
@@ -725,6 +757,16 @@ function toggleSort(field) {
     renderTable();
 }
 
+function setDbYearFilter(filter) {
+    dbYearFilter = filter || "this_year";
+    try { localStorage.setItem("pdf_mail_merge_db_year_filter", dbYearFilter); } catch (e) { /* noop */ }
+    document.querySelectorAll("#dbYearFilterBar [data-year]").forEach(btn => {
+        btn.classList.toggle("active", btn.getAttribute("data-year") === dbYearFilter);
+    });
+    recordsDisplayLimit = 50;
+    renderTable();
+}
+
 function updateSortIcons() {
     const fields = ["date", "bag", "name", "amount"];
     fields.forEach(f => {
@@ -732,7 +774,7 @@ function updateSortIcons() {
         if (iconEl) {
             if (currentSortField === f) {
                 iconEl.textContent = currentSortOrder === "asc" ? " ▲" : " ▼";
-                iconEl.style.color = "#b91c1c";
+                iconEl.style.color = "#7c1d2a";
             } else {
                 iconEl.textContent = "";
             }
@@ -743,6 +785,39 @@ function updateSortIcons() {
 function loadMoreRecords() {
     recordsDisplayLimit += 50;
     renderTable();
+}
+
+// --- 設定・管理モーダル制御 (v86) ---
+function openSettingsModal(initialTab = "gas") {
+    const overlay = document.getElementById("settingsModalOverlay");
+    const modal = document.getElementById("settingsModal");
+    if (overlay && modal) {
+        overlay.classList.add("active");
+        modal.classList.add("active");
+        switchSettingsTab(initialTab);
+    }
+}
+
+function closeSettingsModal() {
+    const overlay = document.getElementById("settingsModalOverlay");
+    const modal = document.getElementById("settingsModal");
+    if (overlay) overlay.classList.remove("active");
+    if (modal) modal.classList.remove("active");
+}
+
+function switchSettingsTab(tabKey) {
+    const target = tabKey || "gas";
+    document.querySelectorAll("#settingsTabs [data-settings-tab]").forEach(btn => {
+        btn.classList.toggle("active", btn.getAttribute("data-settings-tab") === target);
+    });
+    document.querySelectorAll("#settingsModal .settings-tab-panel").forEach(panel => {
+        panel.classList.toggle("active", panel.id === "settingsTab-" + target);
+    });
+}
+
+function openCsvImportModalFromSettings() {
+    closeSettingsModal();
+    openCsvImportModal();
 }
 
 // --- スプレッドシート連携（GAS） ---
@@ -756,18 +831,9 @@ let suggestData = {            // スプレッドシート（GAS）から取得�
     "items": []
 };
 
-// GAS アコーディオンの開閉トグル
+// GAS アコーディオン開閉（v86: 設定モーダルへ移設したため互換ラッパー化）
 function toggleGasAccordion() {
-    const accordion = document.getElementById("gasAccordion");
-    const arrow = document.getElementById("gasAccordionArrow");
-    if (!accordion) return;
-    
-    accordion.classList.toggle("open");
-    if (accordion.classList.contains("open")) {
-        if (arrow) arrow.className = "fa-solid fa-chevron-up";
-    } else {
-        if (arrow) arrow.className = "fa-solid fa-chevron-down";
-    }
+    openSettingsModal("gas");
 }
 
 // GAS URLの入力時保存
@@ -1093,7 +1159,20 @@ window.addEventListener("DOMContentLoaded", async () => {
     const customWrap = document.getElementById("statsCustomRange");
     if (customWrap) customWrap.style.display = (statsPeriod === "custom") ? "flex" : "none";
     document.querySelectorAll(".stats-period-btn").forEach(btn => {
-        btn.classList.toggle("active", btn.id === "statsPeriod" + statsPeriod.charAt(0).toUpperCase() + statsPeriod.slice(1));
+        const dp = btn.getAttribute("data-period");
+        const isMatch = dp
+            ? dp === statsPeriod
+            : btn.id === "statsPeriod" + statsPeriod.charAt(0).toUpperCase() + statsPeriod.slice(1);
+        btn.classList.toggle("active", isMatch);
+    });
+
+    // 名簿年度フィルタの選択状態を復元
+    const savedDbYearFilter = localStorage.getItem("pdf_mail_merge_db_year_filter");
+    if (savedDbYearFilter && ["this_year", "last_year", "all"].includes(savedDbYearFilter)) {
+        dbYearFilter = savedDbYearFilter;
+    }
+    document.querySelectorAll("#dbYearFilterBar [data-year]").forEach(btn => {
+        btn.classList.toggle("active", btn.getAttribute("data-year") === dbYearFilter);
     });
 
     await loadDbRecords();
@@ -1250,51 +1329,69 @@ async function loadAppFromDB() {
     }
 }
 
-// セットアップオーバーレイ制御
+// セットアップオーバーレイ制御（nullガード＋リスナー二重登録防止）
+let currentSetupStatus = null;
 function showSetupOverlay(status) {
+    currentSetupStatus = status || { font_yuji: false, pdf_10000en: false, pdf_1000en: false, pdf_free: false };
     const overlay = document.getElementById("setupOverlay");
+    if (!overlay) {
+        showToast("初期ファイルの読み込みに失敗しました。通信環境を確認して再読み込みしてください。", "error");
+        return;
+    }
     overlay.classList.remove("hidden");
-    
+
     const fileInput = document.getElementById("fileInput");
     const dropZone = document.getElementById("dropZone");
     const btnComplete = document.getElementById("btnCompleteSetup");
-    
+
     // UI初期化
-    updateSetupUI(status);
+    updateSetupUI(currentSetupStatus);
+
+    if (overlay.dataset.initialized === "1") return;
+    overlay.dataset.initialized = "1";
 
     // ドラッグ＆ドロップイベント
-    dropZone.addEventListener("dragover", e => { e.preventDefault(); dropZone.classList.add("dragover"); });
-    dropZone.addEventListener("dragleave", e => { e.preventDefault(); dropZone.classList.remove("dragover"); });
-    dropZone.addEventListener("drop", async e => {
-        e.preventDefault();
-        dropZone.classList.remove("dragover");
-        if (e.dataTransfer.files) {
-            await handleSetupFiles(e.dataTransfer.files, status);
-        }
-    });
+    if (dropZone) {
+        dropZone.addEventListener("dragover", e => { e.preventDefault(); dropZone.classList.add("dragover"); });
+        dropZone.addEventListener("dragleave", e => { e.preventDefault(); dropZone.classList.remove("dragover"); });
+        dropZone.addEventListener("drop", async e => {
+            e.preventDefault();
+            dropZone.classList.remove("dragover");
+            if (e.dataTransfer && e.dataTransfer.files) {
+                await handleSetupFiles(e.dataTransfer.files, currentSetupStatus);
+            }
+        });
+        dropZone.addEventListener("click", () => {
+            if (fileInput) fileInput.click();
+        });
+    }
 
-    // クリックでファイル選択
-    dropZone.addEventListener("click", () => fileInput.click());
-    fileInput.addEventListener("change", async e => {
-        if (e.target.files) {
-            await handleSetupFiles(e.target.files, status);
-        }
-    });
+    if (fileInput) {
+        fileInput.addEventListener("change", async e => {
+            if (e.target && e.target.files) {
+                await handleSetupFiles(e.target.files, currentSetupStatus);
+            }
+        });
+    }
 
     // 保存して開始ボタン
-    btnComplete.addEventListener("click", async () => {
-        if (btnComplete.classList.contains("ready")) {
-            overlay.classList.add("hidden");
-            await loadAppFromDB();
-        }
-    });
+    if (btnComplete) {
+        btnComplete.addEventListener("click", async () => {
+            if (btnComplete.classList.contains("ready")) {
+                overlay.classList.add("hidden");
+                await loadAppFromDB();
+            }
+        });
+    }
 }
 
 function updateSetupUI(status) {
+    if (!status) return;
     const updateItem = (id, isReady) => {
         const el = document.getElementById(id);
+        if (!el) return;
         if (isReady) {
-            el.innerHTML = '<i class="fa-solid fa-circle-check success"></i> ' + el.innerText.trim();
+            el.innerHTML = '<i class="fa-solid fa-circle-check success"></i> ' + escapeHTML(el.textContent.trim());
         }
     };
     if (status.font_yuji) updateItem("status-font", true);
@@ -1302,8 +1399,9 @@ function updateSetupUI(status) {
     if (status.pdf_1000en) updateItem("status-pdf-1000", true);
     if (status.pdf_free) updateItem("status-pdf-free", true);
 
-    if (status.font_yuji && status.pdf_10000en && status.pdf_1000en && status.pdf_free) {
-        document.getElementById("btnCompleteSetup").classList.add("ready");
+    const btn = document.getElementById("btnCompleteSetup");
+    if (btn && status.font_yuji && status.pdf_10000en && status.pdf_1000en && status.pdf_free) {
+        btn.classList.add("ready");
     }
 }
 
@@ -1366,8 +1464,8 @@ async function handleSetupFiles(files, status) {
         if (name.endsWith(".ttf") || name.endsWith(".ttc")) {
             await saveFileToDB("font_yuji", buffer);
             status.font_yuji = true;
-        } else if (name.includes("0602") || name.includes("奉納ビラ")) {
-            // 新規の単一PDF (奉納ビラ0602.pdf等) を3つの枠すべてに適用
+        } else if (name.endsWith(".pdf") || name.includes("0602") || name.includes("奉納ビラ")) {
+            // PDFファイル (奉納ビラ0602.pdf 等) を3つの枠すべてに適用
             await saveFileToDB("pdf_10000en", buffer.slice(0));
             await saveFileToDB("pdf_1000en", buffer.slice(0));
             await saveFileToDB("pdf_free", buffer.slice(0));
@@ -1534,7 +1632,7 @@ function makeTcuValueEditable() {
     input.style.fontSize = '12px';
     input.style.textAlign = 'center';
     input.style.fontFamily = 'monospace';
-    input.style.border = '1px solid #4f46e5';
+    input.style.border = '1px solid #7c1d2a';
     input.style.borderRadius = '4px';
     input.style.padding = '1px 2px';
     input.value = currentVal;
@@ -1619,6 +1717,15 @@ function adjustPaperSize(dimension, change) {
 
 function resetPaperSize() {
     paperSizeSettings = { width: 105, height: 390 };
+    const presetSelect = document.getElementById("paperPresetSelect");
+    const wInput = document.getElementById("paperWidthInput");
+    const hInput = document.getElementById("paperHeightInput");
+    const customDiv = document.getElementById("customPaperDimensions");
+    if (presetSelect) presetSelect.value = "tanzaku";
+    if (wInput) wInput.value = 105;
+    if (hInput) hInput.value = 390;
+    if (customDiv) customDiv.style.display = "none";
+    try { localStorage.setItem("pdf_mail_merge_paper_preset", "tanzaku"); } catch (e) { /* noop */ }
     saveDesignSettings();
     updatePaperSizeUI();
     triggerAutoUpdate();
@@ -2555,11 +2662,11 @@ function setPreviewZoom(mode) {
         const btn = document.getElementById(map[key]);
         if (!btn) return;
         if (key === mode) {
-            btn.style.background = "#4f46e5";
+            btn.style.background = "#7c1d2a";
             btn.style.color = "white";
         } else {
             btn.style.background = "transparent";
-            btn.style.color = "#475569";
+            btn.style.color = "#6b5e55";
         }
     });
 
@@ -2777,14 +2884,14 @@ function updateAmountEcho() {
     if (currentTemplate === "free") {
         if (info.yen > 0) {
             el.innerHTML = `内容: <b>${escapeHTML(info.full)}</b> ＝ <b>${info.yen.toLocaleString()}円</b>`;
-            el.style.color = "#0369a1";
+            el.style.color = "#7c1d2a";
         } else {
             el.textContent = info.full ? `内容: ${info.full}` : "";
-            el.style.color = "#64748b";
+            el.style.color = "#6b5e55";
         }
     } else {
         el.innerHTML = `内容: <b>${escapeHTML(info.full)}</b> ＝ <b>${info.yen.toLocaleString()}円</b>`;
-        el.style.color = "#0369a1";
+        el.style.color = "#7c1d2a";
     }
 }
 function confirmAmountBeforePrint() {
@@ -2815,16 +2922,17 @@ async function printPDF() {
     }
 }
 
-async function printPDFInner() {
-    const nameInput = document.getElementById("nameInput") ? document.getElementById("nameInput").value.trim() : "";
+// 印刷前の共通バリデーション＆確認（空チェック・袋番号重複・金額0確認・同日氏名重複）
+// printPDFInner / mobilePrintPDF / mobilePrintAirPrint の3経路すべてから呼び出す
+async function validateAndConfirmBeforePrint() {
+    const nameEl = document.getElementById("nameInput");
+    const nameInput = nameEl ? nameEl.value.trim() : "";
     if (!nameInput) {
-        showToast("氏名を入力してから印刷してください", "error");
-        return;
+        showToast("氏名を入力してから実行してください", "error");
+        return false;
     }
 
-    // 袋番号の重複チェック。
-    // 番号は実物の奉納袋にスタッフが手書きするため、重複すると
-    // 「同じ番号の袋が2つ存在する」という事故になる。印刷して袋に書く前に止める。
+    // 1. 袋番号の重複チェック
     const bagNoEl = document.getElementById("bagNoInput");
     const bagNoVal = bagNoEl ? bagNoEl.value.trim() : "";
     const bagConflict = findBagNoConflict(bagNoVal, editingRecordId);
@@ -2833,24 +2941,65 @@ async function printPDFInner() {
         const ok = confirm(
             `袋番号 ${bagNoVal} は既に ${bagConflict.name || "(氏名なし)"} 様` +
             (when ? `（${when}）` : "") +
-            `に使われています。\n実物の袋に同じ番号が付くおそれがあります。\n\nこのまま印刷しますか？`
+            `に使われています。\n実物の袋に同じ番号が付くおそれがあります。\n\nこのまま続行しますか？`
         );
         if (!ok) {
             if (bagNoEl) { bagNoEl.focus(); bagNoEl.select(); }
-            return;
+            return false;
         }
     }
 
-    // 本日の重複登録チェック (F項目)
-    if (checkDuplicateToday(nameInput)) {
-        showDuplicateModal(nameInput, function(proceed) {
-            if (proceed) {
-                executePrintAndAutoSave();
-            }
-        });
-        return;
+    // 2. 金額0円・未入力確認
+    const info = getComposedAmount();
+    const emptyCheck = document.getElementById("emptyCheck");
+    const isMarkedEmpty = !!(emptyCheck && emptyCheck.checked);
+    if ((currentTemplate === "10000en" || currentTemplate === "1000en") && info.yen <= 0) {
+        const ok = confirm(`⚠ 金額が正しく認識できませんでした（${info.full}）。\nこのまま続けますか？`);
+        if (!ok) return false;
+    } else if (currentTemplate === "free" && !info.full && !isMarkedEmpty) {
+        const ok = confirm(`金額・物品名が未入力です。\nこのまま印刷・登録を続けますか？`);
+        if (!ok) return false;
     }
 
+    // 3. 同日氏名重複チェック（編集中の自分自身は除外）
+    if (checkDuplicateToday(nameInput, editingRecordId)) {
+        const proceed = await new Promise(resolve => showDuplicateModal(nameInput, resolve));
+        if (!proceed) return false;
+    }
+
+    return true;
+}
+
+// 印刷完了後の自動登録・袋番号更新・2ボタントースト（領収書印刷 / 取り消す）
+async function finalizeAfterPrint(nameInput) {
+    if (!nameInput) return null;
+    const savedRecord = await saveRecordSilent();
+    if (savedRecord) {
+        const bagMsg = savedRecord.bagNo ? `（袋番号 ${savedRecord.bagNo}）` : "";
+        const snapshot = Object.assign({}, savedRecord);
+        showToastWithActions(
+            `「${nameInput}」さんを名簿に保存しました${bagMsg}`,
+            [
+                {
+                    label: "このまま領収書を印刷",
+                    primary: true,
+                    onClick: () => printReceiptSingle(snapshot)
+                },
+                {
+                    label: "取り消す",
+                    onClick: () => deleteRecordById(snapshot.id)
+                }
+            ],
+            8000
+        );
+        commitBagNoUsage(savedRecord.bagNo);
+        setDefaultBagNo(true);
+    }
+    return savedRecord;
+}
+
+async function printPDFInner() {
+    if (!(await validateAndConfirmBeforePrint())) return;
     await executePrintAndAutoSave();
 }
 
@@ -2877,27 +3026,16 @@ async function executePrintAndAutoSave() {
             };
             newWindow.onload = triggerPrint;
             setTimeout(triggerPrint, 2000);
-            showToast("印刷プレビューを別タブで開きました");
         } else {
             const link = document.createElement("a");
             link.href = pdfUrl;
             link.download = `奉納ビラ_${nameInput || "無題"}.pdf`;
             link.click();
-            showToast("PDFファイルをダウンロードしました");
         }
+        setTimeout(() => URL.revokeObjectURL(pdfUrl), 60000);
 
-        // 名簿へ自動登録 ＆ トースト ＆ 袋番号カウンタ更新 (A/E項目)
-        if (nameInput) {
-            const savedRecord = await saveRecordSilent();
-            if (savedRecord) {
-                const bagMsg = savedRecord.bagNo ? `　袋番号 ${savedRecord.bagNo} を袋に記入してください` : "";
-                showToastWithAction("「" + nameInput + "」さんを名簿に登録しました" + bagMsg, "取り消す", function() {
-                    deleteRecordById(savedRecord.id);
-                });
-                commitBagNoUsage(savedRecord.bagNo);
-                setDefaultBagNo(true);
-            }
-        }
+        // 名簿へ自動登録 ＆ 2ボタントースト ＆ 袋番号カウンタ更新
+        await finalizeAfterPrint(nameInput);
     } else {
         showToast("PDFの生成に失敗しました", "error");
     }
@@ -2929,6 +3067,78 @@ function maybeRefreshDefaultBagNo() {
     setDefaultBagNo(true);
 }
 
+// --- 編集モードUI管理・補助関数 (v86) ---
+function inferRecordTemplate(record) {
+    if (!record) return "free";
+    if (record.template === "10000en" || record.template === "1000en" || record.template === "free") {
+        return record.template;
+    }
+    if (record.templateType === "10000en" || record.templateType === "萬圓用") return "10000en";
+    if (record.templateType === "1000en" || record.templateType === "阡圓用") return "1000en";
+    const amt = String(record.amount || "");
+    if (/萬圓/.test(amt)) return "10000en";
+    if (/阡圓|阡圆/.test(amt)) return "1000en";
+    return "free";
+}
+
+function getCurrentFormHonorific() {
+    const sel = document.getElementById("honorificSelect");
+    const custom = document.getElementById("honorificCustomInput");
+    if (!sel) return "殿";
+    if (sel.value === "custom") return (custom && custom.value.trim()) ? custom.value.trim() : "殿";
+    return sel.value || "殿";
+}
+
+function applyHonorificToForm(honorific) {
+    if (!honorific) return;
+    const sel = document.getElementById("honorificSelect");
+    const custom = document.getElementById("honorificCustomInput");
+    if (sel) {
+        if (["殿", "様", "なし"].includes(honorific)) {
+            sel.value = honorific;
+            if (custom) custom.style.display = "none";
+        } else {
+            sel.value = "custom";
+            if (custom) {
+                custom.style.display = "block";
+                custom.value = honorific;
+            }
+        }
+    }
+    if (designSettings[currentTemplate] && designSettings[currentTemplate].name) {
+        designSettings[currentTemplate].name.honorific = honorific;
+        saveDesignSettings();
+    }
+}
+
+function updateEditModeUI(record) {
+    const banner = document.getElementById("editModeBanner");
+    const label = document.getElementById("editModeLabel");
+    const btnRegister = document.getElementById("btnRegister");
+    const btnCancel = document.getElementById("btnCancelEdit");
+    const btnPrint = document.getElementById("btnPrint");
+
+    if (record) {
+        const bagPart = record.bagNo ? `（袋番号 ${record.bagNo}）` : "";
+        if (banner) banner.classList.add("active");
+        if (label) label.textContent = `編集中: ${record.name || "(氏名なし)"} 様${bagPart}`;
+        if (btnRegister) btnRegister.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> 変更を保存';
+        if (btnCancel) btnCancel.style.display = "inline-flex";
+        if (btnPrint) btnPrint.innerHTML = '<i class="fa-solid fa-print"></i> 更新して印刷';
+    } else {
+        if (banner) banner.classList.remove("active");
+        if (btnRegister) btnRegister.innerHTML = '<i class="fa-solid fa-user-plus"></i> 名簿のみ登録';
+        if (btnCancel) btnCancel.style.display = "none";
+        if (btnPrint) btnPrint.innerHTML = '<i class="fa-solid fa-print"></i> 印刷 / PDF保存';
+    }
+}
+
+function cancelEditMode() {
+    editingRecordId = null;
+    updateEditModeUI(null);
+    clearForm();
+}
+
 // --- データベース（履歴登録・表示）処理 ---
 function saveRecord(showNotice = true) {
     const nameInput = document.getElementById("nameInput").value.trim();
@@ -2937,6 +3147,7 @@ function saveRecord(showNotice = true) {
     const bagNoInput = (document.getElementById("bagNoInput") ? document.getElementById("bagNoInput").value : "").trim();
     const addressInput = (document.getElementById("addressInput") ? document.getElementById("addressInput").value : "").trim();
     const kanaInput = (document.getElementById("kanaInput") ? document.getElementById("kanaInput").value : "").trim();
+    const honorificVal = getCurrentFormHonorific();
 
     const emptyCheck = document.getElementById("emptyCheck");
     const isEmpty = !!(emptyCheck && emptyCheck.checked && amountInput !== "");
@@ -2989,27 +3200,29 @@ function saveRecord(showNotice = true) {
     if (editingRecordId) {
         const idx = dbRecords.findIndex(r => r.id === editingRecordId);
         if (idx !== -1) {
-            dbRecords[idx].name = nameInput;
-            dbRecords[idx].amount = dbAmount;
-            dbRecords[idx].template = currentTemplate;
-            dbRecords[idx].bagNo = bagNoInput;
-            dbRecords[idx].address = addressInput;
-            dbRecords[idx].kana = kanaInput;
-            dbRecords[idx].sync = "pending";
-            dbRecords[idx].date = new Date().toISOString();
-            commitBagNoUsage(dbRecords[idx].bagNo); // ローカルカウンタへ反映（削除時の番号巻き戻り事故を防ぐ）
+            const existing = dbRecords[idx];
+            existing.name = nameInput;
+            existing.amount = dbAmount;
+            existing.template = currentTemplate;
+            existing.bagNo = bagNoInput;
+            existing.address = addressInput;
+            existing.kana = kanaInput;
+            existing.honorific = honorificVal;
+            existing.sync = "pending";
+            // 編集時は元の登録日時(date)と領収書発行済みフラグ(receiptPrinted)を保持する
+            existing.date = existing.date || new Date().toISOString();
+            existing.receiptPrinted = !!existing.receiptPrinted;
+            commitBagNoUsage(existing.bagNo);
 
-            idbPutRecord(dbRecords[idx]).then(() => {
+            idbPutRecord(existing).then(() => {
                 renderTable();
+                renderSyncStatus();
                 pushPendingRecords();
             });
         }
         
         editingRecordId = null;
-        const btn = document.getElementById("btnRegister");
-        if (btn) btn.innerHTML = '<i class="fa-solid fa-user-plus"></i> 登録';
-        const cancelBtn = document.getElementById("btnCancelEdit");
-        if (cancelBtn) cancelBtn.style.display = "none";
+        updateEditModeUI(null);
         
         if (showNotice) {
             const bagMsg = bagNoInput ? `（袋番号 ${bagNoInput}）` : "";
@@ -3025,6 +3238,8 @@ function saveRecord(showNotice = true) {
             bagNo: bagNoInput,
             address: addressInput,
             kana: kanaInput,
+            honorific: honorificVal,
+            receiptPrinted: false,
             sync: "pending" // IndexedDB Outbox パターン
         };
 
@@ -3035,6 +3250,7 @@ function saveRecord(showNotice = true) {
         // IndexedDBへ保存し、同期を試行する
         idbPutRecord(newRecord).then(() => {
             renderTable();
+            renderSyncStatus();
             pushPendingRecords();
         });
 
@@ -3056,47 +3272,40 @@ async function saveRecordSilent() {
     const bagNoInput = document.getElementById("bagNoInput") ? document.getElementById("bagNoInput").value.trim() : "";
     const addressInput = document.getElementById("addressInput") ? document.getElementById("addressInput").value.trim() : "";
     const kanaInput = document.getElementById("kanaInput") ? document.getElementById("kanaInput").value.trim() : "";
-    const rawAmount = document.getElementById("amountInput") ? document.getElementById("amountInput").value.trim() : "";
+    const honorificVal = getCurrentFormHonorific();
     const emptyCheck = document.getElementById("emptyCheck") ? document.getElementById("emptyCheck").checked : false;
 
-    let dbAmount = typeof getFormattedAmountString === "function" ? getFormattedAmountString() : rawAmount;
+    const composed = getComposedAmount();
+    let dbAmount = composed.full || "";
     if (emptyCheck) {
-        if (dbAmount) {
-            dbAmount = dbAmount + " [空]";
-        } else if (rawAmount) {
-            dbAmount = rawAmount + " [空]";
-        } else {
-            dbAmount = "[空]";
-        }
-    } else if (!dbAmount && rawAmount) {
-        dbAmount = rawAmount;
+        dbAmount = dbAmount ? (stripEmptyTag(dbAmount) + " [空]") : "[空]";
     }
 
     if (editingRecordId) {
         const idx = dbRecords.findIndex(r => r.id === editingRecordId);
         if (idx === -1) return null;
 
-        dbRecords[idx].name = nameInput;
-        dbRecords[idx].amount = dbAmount;
-        dbRecords[idx].template = currentTemplate;
-        // 自動採番OFFで欄が空のときは空欄のまま保存する（重複チェックを経ていない番号を
-        // 勝手に振らないため。採番は setDefaultBagNo に一本化する）
-        dbRecords[idx].bagNo = bagNoInput;
-        dbRecords[idx].address = addressInput;
-        dbRecords[idx].kana = kanaInput;
-        dbRecords[idx].sync = "pending";
-        dbRecords[idx].date = new Date().toISOString();
+        const existing = dbRecords[idx];
+        existing.name = nameInput;
+        existing.amount = dbAmount;
+        existing.template = currentTemplate;
+        existing.bagNo = bagNoInput;
+        existing.address = addressInput;
+        existing.kana = kanaInput;
+        existing.honorific = honorificVal;
+        existing.sync = "pending";
+        // 編集時は元の登録日時(date)と領収書発行済みフラグ(receiptPrinted)を保持する
+        existing.date = existing.date || new Date().toISOString();
+        existing.receiptPrinted = !!existing.receiptPrinted;
 
-        const updatedRecord = dbRecords[idx];
+        const updatedRecord = existing;
         editingRecordId = null;
-        const btn = document.getElementById("btnRegister");
-        if (btn) btn.innerHTML = '<i class="fa-solid fa-user-plus"></i> 登録';
-        const cancelBtn = document.getElementById("btnCancelEdit");
-        if (cancelBtn) cancelBtn.style.display = "none";
+        updateEditModeUI(null);
 
         try {
             await idbPutRecord(updatedRecord);
             renderTable();
+            renderSyncStatus();
             pushPendingRecords();
         } catch (e) {
             console.warn("サイレント名簿更新エラー:", e);
@@ -3105,18 +3314,19 @@ async function saveRecordSilent() {
         return updatedRecord;
     }
 
+    const nowIso = new Date().toISOString();
     const newRecord = {
         id: "rec_" + Date.now() + "_" + Math.random().toString(36).substr(2, 5),
-        date: new Date().toISOString(),
-        timestamp: new Date().toISOString(),
+        date: nowIso,
+        timestamp: nowIso,
         template: currentTemplate,
         name: nameInput,
         amount: dbAmount,
-        // 自動採番OFFで欄が空のときは空欄のまま保存する（重複チェックを経ていない番号を
-        // 勝手に振らないため。採番は setDefaultBagNo に一本化する）
         bagNo: bagNoInput,
         address: addressInput,
         kana: kanaInput,
+        honorific: honorificVal,
+        receiptPrinted: false,
         sync: "pending"
     };
 
@@ -3125,6 +3335,7 @@ async function saveRecordSilent() {
     try {
         await idbPutRecord(newRecord);
         renderTable();
+        renderSyncStatus();
         pushPendingRecords();
     } catch (e) {
         console.warn("サイレント名簿登録エラー:", e);
@@ -3133,27 +3344,69 @@ async function saveRecordSilent() {
     return newRecord;
 }
 
-async function deleteRecord(id) {
-    if (confirm("このレコードを名簿から削除しますか？")) {
-        const record = dbRecords.find(r => r.id === id);
-        dbRecords = dbRecords.filter(r => r.id !== id);
+// 削除確認モーダル制御 (v86)
+function showDeleteConfirmModal(record) {
+    return new Promise((resolve) => {
+        const modal = document.getElementById("deleteConfirmModal");
+        const overlay = document.getElementById("deleteConfirmModalOverlay");
+        const nameEl = document.getElementById("deleteConfirmModalName");
+        const metaEl = document.getElementById("deleteConfirmModalMeta");
 
-        if (record) {
-            // 墓標(tombstone)方式: すぐに物理削除せず「削除待ち」として残す。
-            // オフラインで削除してもオンライン復帰時にクラウドへ削除が伝搬され、
-            // 「名簿フル復元」で削除済みデータが蘇る問題を防ぐ。
-            record.sync = "pending_delete";
-            await idbPutRecord(record);
-        } else {
-            await idbDeleteRecord(id);
+        if (!modal || !overlay) {
+            resolve(confirm(`「${record ? record.name : ""}」様のレコードを名簿から削除しますか？`));
+            return;
         }
 
-        renderTable();
-        showToast("名簿から削除しました");
+        deletePendingResolver = resolve;
+        if (nameEl) nameEl.textContent = record ? (record.name || "(氏名なし)") : "";
+        if (metaEl) {
+            const parts = [];
+            if (record && record.bagNo) parts.push(`袋番号: ${record.bagNo}`);
+            if (record && record.amount) parts.push(`金額/物品: ${record.amount}`);
+            if (record && (record.date || record.timestamp)) parts.push(`日時: ${formatDateForDisplay(record.date || record.timestamp)}`);
+            metaEl.textContent = parts.join(" / ");
+        }
+        overlay.classList.add("active");
+        modal.classList.add("active");
+    });
+}
 
-        // クラウドへの削除伝搬を試行（オフライン時は復帰時に自動送信される）
-        pushPendingRecords();
+function confirmDeleteRecord(isConfirmed) {
+    const modal = document.getElementById("deleteConfirmModal");
+    const overlay = document.getElementById("deleteConfirmModalOverlay");
+    if (overlay) overlay.classList.remove("active");
+    if (modal) modal.classList.remove("active");
+    if (deletePendingResolver) {
+        const fn = deletePendingResolver;
+        deletePendingResolver = null;
+        fn(!!isConfirmed);
     }
+}
+
+async function deleteRecord(id) {
+    const record = dbRecords.find(r => r.id === id);
+    const confirmed = await showDeleteConfirmModal(record);
+    if (!confirmed) return;
+
+    dbRecords = dbRecords.filter(r => r.id !== id);
+
+    if (record) {
+        // 墓標(tombstone)方式: すぐに物理削除せず「削除待ち」として残す。
+        record.sync = "pending_delete";
+        await idbPutRecord(record);
+    } else {
+        await idbDeleteRecord(id);
+    }
+
+    if (editingRecordId === id) {
+        editingRecordId = null;
+        updateEditModeUI(null);
+    }
+
+    renderTable();
+    renderSyncStatus();
+    showToast("名簿から削除しました");
+    pushPendingRecords();
 }
 
 // --- 名簿アイテムのフォーム呼び出し ---
@@ -3161,17 +3414,19 @@ function loadRecordToForm(id) {
     const record = dbRecords.find(r => r.id === id);
     if (!record) return;
 
-    // 1. テンプレートの変更
-    selectTemplate(record.template);
+    // 1. テンプレートの変更（欠落レコードでも推定）
+    const tmpl = inferRecordTemplate(record);
+    selectTemplate(tmpl);
     
     // 2. フォーム入力値の設定（[空]タグは剥がしてから復元する）
-    document.getElementById("nameInput").value = record.name;
+    document.getElementById("nameInput").value = record.name || "";
     if (document.getElementById("bagNoInput")) document.getElementById("bagNoInput").value = (record.bagNo || "").toString();
     if (document.getElementById("addressInput")) document.getElementById("addressInput").value = record.address || "";
     if (document.getElementById("kanaInput")) document.getElementById("kanaInput").value = String(record.kana ?? "");
+    if (record.honorific) applyHonorificToForm(record.honorific);
 
-    const val = parseAmountForForm(record); // "金五萬圓也 [空]" → "五" など
-    if (record.template === "10000en" || record.template === "1000en") {
+    const val = parseAmountForForm(Object.assign({}, record, { template: tmpl }));
+    if (tmpl === "10000en" || tmpl === "1000en") {
         const amountSelect = document.getElementById("amountSelect");
         if (amountSelect) amountSelect.value = val;
         document.getElementById("amountInput").value = val;
@@ -3181,30 +3436,19 @@ function loadRecordToForm(id) {
 
     // 「空」チェックボックスの状態も復元
     const emptyCheck = document.getElementById("emptyCheck");
-    if (emptyCheck) emptyCheck.checked = hasEmptyTag(record.amount);
-
-    editingRecordId = id;
-    const btn = document.getElementById("btnRegister");
-    if (btn) btn.innerHTML = '<i class="fa-solid fa-pen"></i> 更新';
-    
-    let cancelBtn = document.getElementById("btnCancelEdit");
-    if (!cancelBtn && btn) {
-        cancelBtn = document.createElement("button");
-        cancelBtn.id = "btnCancelEdit";
-        cancelBtn.className = "btn btn-secondary";
-        cancelBtn.style.marginLeft = "10px";
-        cancelBtn.innerHTML = '<i class="fa-solid fa-times"></i> キャンセル';
-        cancelBtn.onclick = () => {
-            clearForm();
-        };
-        btn.parentNode.insertBefore(cancelBtn, btn.nextSibling);
-    } else if (cancelBtn) {
-        cancelBtn.style.display = "inline-block";
+    if (emptyCheck) {
+        emptyCheck.checked = hasEmptyTag(record.amount);
+        updateEmptyCheckStyle();
     }
 
-    // 3. プレビューの再描画
+    editingRecordId = id;
+    updateEditModeUI(record);
+
+    // 3. プレビューの再描画＆フォーム先頭へスクロール
     updatePreview();
-    showToast("名簿データを読み込みました。修正後「更新」を押してください。");
+    const formSection = document.getElementById("section-form");
+    if (formSection) formSection.scrollIntoView({ behavior: "smooth", block: "start" });
+    showToast("編集モードに入りました。修正後「変更を保存」または「更新して印刷」を押してください。");
 }
 
 // --- 名簿テーブルのレンダリング (v55 6列＆エラーガード版) ---
@@ -3230,6 +3474,15 @@ function renderTable() {
         const nameStr = String(r.name ?? "").trim();
         return !(nameStr.startsWith("¥") || nameStr.startsWith("\\") || nameStr.startsWith("合計") || nameStr.startsWith("物品まとめ"));
     });
+
+    // 0. 年度フィルタリング（集計は上の updateDashboardStats() で dbRecords 全件から算出済み）
+    if (dbYearFilter === "this_year" || dbYearFilter === "last_year") {
+        const targetYear = new Date().getFullYear() - (dbYearFilter === "last_year" ? 1 : 0);
+        validRecords = validRecords.filter(r => {
+            const d = recordDate(r);
+            return d ? d.getFullYear() === targetYear : false;
+        });
+    }
 
     // 1. 検索フィルタリング (かな正規化・全半角無視部分一致)
     const normSearch = kanaNormalize(dbSearchQuery);
@@ -3320,20 +3573,23 @@ function renderTable() {
         const addressStr = String(r.address ?? "");
 
         const isChecked = checkedIdsBeforeRender.has(String(r.id));
+        const receiptBadge = r.receiptPrinted
+            ? '<span class="badge-receipt" title="領収書を発行済み"><i class="fa-solid fa-receipt"></i> 領収書済</span>'
+            : '';
 
         tr.innerHTML = `
-            <td style="padding: 10px; border-bottom: 1px solid #f1f5f9; text-align: center;"><input type="checkbox" class="record-checkbox" value="${escapeHTML(String(r.id))}" ${isChecked ? "checked" : ""} onchange="updateBatchCount()"></td>
-            <td data-label="日時" style="white-space: nowrap; font-size: 13px; padding: 10px; border-bottom: 1px solid #f1f5f9;">${escapeHTML(dateStr)}</td>
-            <td data-label="袋番号" style="font-weight: 600; padding: 10px; border-bottom: 1px solid #f1f5f9;">${escapeHTML(bagNoStr)}</td>
-            <td data-label="氏名" style="font-weight: bold; color: #1e293b; padding: 10px; border-bottom: 1px solid #f1f5f9;">${escapeHTML(String(r.name ?? ""))}</td>
-            <td data-label="住所" style="font-size: 13px; color: #475569; padding: 10px; border-bottom: 1px solid #f1f5f9;">${escapeHTML(addressStr)}</td>
-            <td data-label="金額/物品" style="padding: 10px; border-bottom: 1px solid #f1f5f9;">${escapeHTML(amountStr)}</td>
-            <td data-label="操作" style="text-align: center; padding: 10px; border-bottom: 1px solid #f1f5f9; position: sticky; right: 0; background: #ffffff;">
+            <td style="padding: 10px; border-bottom: 1px solid #ede6da; text-align: center;"><input type="checkbox" class="record-checkbox" value="${escapeHTML(String(r.id))}" ${isChecked ? "checked" : ""} onchange="updateBatchCount()"></td>
+            <td data-label="日時" style="white-space: nowrap; font-size: 13px; padding: 10px; border-bottom: 1px solid #ede6da;">${escapeHTML(dateStr)}</td>
+            <td data-label="袋番号" style="font-weight: 600; padding: 10px; border-bottom: 1px solid #ede6da;">${escapeHTML(bagNoStr)}</td>
+            <td data-label="氏名" style="font-weight: bold; color: #1f1a17; padding: 10px; border-bottom: 1px solid #ede6da;">${escapeHTML(String(r.name ?? ""))}${receiptBadge}</td>
+            <td data-label="住所" style="font-size: 13px; color: #6b5e55; padding: 10px; border-bottom: 1px solid #ede6da;">${escapeHTML(addressStr)}</td>
+            <td data-label="金額/物品" style="padding: 10px; border-bottom: 1px solid #ede6da;">${escapeHTML(amountStr)}</td>
+            <td data-label="操作" style="text-align: center; padding: 10px; border-bottom: 1px solid #ede6da; position: sticky; right: 0; background: #fffdf9;">
                 <div class="action-btns" style="white-space: nowrap; display: flex; gap: 4px; justify-content: center;">
-                    <button class="btn-table btn-table-edit" style="padding: 4px 8px; font-size: 12px; background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; border-radius: 4px; cursor: pointer;">
+                    <button class="btn-table btn-table-edit" style="padding: 4px 8px; font-size: 12px; background: #f5ebe0; color: #7c1d2a; border: 1px solid #dfd5c7; border-radius: 4px; cursor: pointer;">
                         <i class="fa-solid fa-arrows-spin"></i> 呼出
                     </button>
-                    <button class="btn-table btn-table-reprint" data-reprint-id="${escapeHTML(String(r.id))}" title="現在のデザイン設定で再生成します" style="padding: 4px 8px; font-size: 12px; background: #f0fdf4; color: #15803d; border: 1px solid #bbf7d0; border-radius: 4px; cursor: pointer;">
+                    <button class="btn-table btn-table-reprint" data-reprint-id="${escapeHTML(String(r.id))}" title="現在のデザイン設定で再生成します" style="padding: 4px 8px; font-size: 12px; background: #ecfdf5; color: #2e6b4e; border: 1px solid #a7f3d0; border-radius: 4px; cursor: pointer;">
                         <i class="fa-solid fa-print"></i> 再印刷
                     </button>
                     <button class="btn-table btn-table-del" style="padding: 4px 8px; font-size: 12px; background: #fff5f5; color: #b91c1c; border: 1px solid #fca5a5; border-radius: 4px; cursor: pointer;">
@@ -3343,7 +3599,7 @@ function renderTable() {
             </td>
         `;
         tr.querySelector(".btn-table-edit").addEventListener("click", () => loadRecordToForm(r.id));
-        tr.querySelector(".btn-table-del").addEventListener("click", () => deleteRecordById(r.id));
+        tr.querySelector(".btn-table-del").addEventListener("click", () => deleteRecord(r.id));
         tbody.appendChild(tr);
     });
 
@@ -3492,43 +3748,45 @@ async function batchDeleteRecords() {
     pushPendingRecords();
 }
 
-// #9 スマホ用PDF保存（直接ダウンロード）
+// #9 スマホ・iPad用PDF保存（直接ダウンロード）
 async function mobilePrintPDF() {
-    const nameInput = document.getElementById("nameInput").value.trim();
-    if (!nameInput) {
-        showToast("氏名を入力してから保存してください", "error");
-        return;
-    }
-    if (!confirmAmountBeforePrint()) return;
-    showStatus("PDF生成中...", true);
-    const pdfBlob = await generatePDF(true);
-    
-    if (pdfBlob) {
-        const pdfUrl = URL.createObjectURL(pdfBlob);
-        const link = document.createElement("a");
-        link.href = pdfUrl;
-        link.download = `奉納ビラ_${nameInput}.pdf`;
-        link.click();
-        // 即時revokeするとダウンロード開始前にURLが無効化されるブラウザがあるため遅延させる
-        setTimeout(() => URL.revokeObjectURL(pdfUrl), 10000);
-        showToast("PDFを保存しました");
-        showStatus("PDF保存完了", false);
-        saveRecord(false);
+    if (isPrinting) return;
+    isPrinting = true;
+    try {
+        if (!(await validateAndConfirmBeforePrint())) return;
+        const nameInput = document.getElementById("nameInput").value.trim();
+        showStatus("PDF生成中...", true);
+        const pdfBlob = await generatePDF(true);
+        
+        if (pdfBlob) {
+            const pdfUrl = URL.createObjectURL(pdfBlob);
+            const link = document.createElement("a");
+            link.href = pdfUrl;
+            link.download = `奉納ビラ_${nameInput}.pdf`;
+            link.click();
+            // 即時revokeするとダウンロード開始前にURLが無効化されるブラウザがあるため遅延させる
+            setTimeout(() => URL.revokeObjectURL(pdfUrl), 10000);
+            showStatus("PDF保存完了", false);
+            await finalizeAfterPrint(nameInput);
+        } else {
+            showToast("PDFの生成に失敗しました", "error");
+            showStatus("準備完了", false);
+        }
+    } finally {
+        isPrinting = false;
     }
 }
 
-// iPhone AirPrint用の印刷機能
+// iPhone / iPad AirPrint用の印刷機能
 async function mobilePrintAirPrint() {
-    const nameInput = document.getElementById("nameInput").value.trim();
-    if (!nameInput) {
-        showToast("氏名を入力してから印刷してください", "error");
-        return;
-    }
-    if (!confirmAmountBeforePrint()) return;
-
-    showStatus("印刷データ準備中...", true);
-    
+    if (isPrinting) return;
+    isPrinting = true;
     try {
+        if (!(await validateAndConfirmBeforePrint())) return;
+        const nameInput = document.getElementById("nameInput").value.trim();
+
+        showStatus("印刷データ準備中...", true);
+        
         const pdfBlob = await generatePDF(true);
         
         if (!pdfBlob) {
@@ -3549,7 +3807,7 @@ async function mobilePrintAirPrint() {
                 if (navigator.canShare && navigator.canShare(shareData)) {
                     await navigator.share(shareData);
                     showStatus("印刷準備完了", false);
-                    saveRecord(false);
+                    await finalizeAfterPrint(nameInput);
                     return;
                 }
             } catch (e) {
@@ -3570,15 +3828,17 @@ async function mobilePrintAirPrint() {
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(pdfUrl), 60000);
         
-        showToast("PDFを開きました。共有ボタン→「プリント」で印刷できます。");
         showStatus("印刷準備完了", false);
-        saveRecord(false);
+        await finalizeAfterPrint(nameInput);
         
     } catch (e) {
         logError("印刷エラー: " + e.message);
         showToast("印刷に失敗しました: " + e.message, "error");
         showStatus("準備完了", false);
+    } finally {
+        isPrinting = false;
     }
 }
 
@@ -3644,10 +3904,7 @@ async function mobilePrintAirPrint() {
 // --- フォームのクリア ---
 function clearForm() {
     editingRecordId = null;
-    const btn = document.getElementById("btnRegister");
-    if (btn) btn.innerHTML = '<i class="fa-solid fa-user-plus"></i> 登録';
-    const cancelBtn = document.getElementById("btnCancelEdit");
-    if (cancelBtn) cancelBtn.style.display = "none";
+    updateEditModeUI(null);
     
     document.getElementById("nameInput").value = "";
     document.getElementById("amountInput").value = "";
@@ -3657,7 +3914,10 @@ function clearForm() {
     const amountSelect = document.getElementById("amountSelect");
     if (amountSelect) amountSelect.value = "壱";
     const emptyCheck = document.getElementById("emptyCheck");
-    if (emptyCheck) emptyCheck.checked = false;
+    if (emptyCheck) {
+        emptyCheck.checked = false;
+        updateEmptyCheckStyle();
+    }
     updatePreview();
     showToast("フォームをクリアしました");
 }
@@ -3857,18 +4117,15 @@ function handleGasAuthError() {
     showStatus("同期停止中（認証エラー）", false);
 }
 
-// 設定アコーディオンを開いてトークン入力欄にフォーカスする
+// 設定モーダル（GAS連携タブ）を開いてトークン入力欄にフォーカスする
 function openSettingsAndFocusToken() {
-    const accordion = document.getElementById("gasAccordion");
-    const arrow = document.getElementById("gasAccordionArrow");
-    if (accordion && !accordion.classList.contains("open")) {
-        accordion.classList.add("open");
-        if (arrow) arrow.className = "fa-solid fa-chevron-up";
-    }
+    openSettingsModal("gas");
     const tokenInput = document.getElementById("gasTokenInput");
     if (tokenInput) {
-        tokenInput.focus();
-        tokenInput.scrollIntoView({ behavior: "smooth", block: "center" });
+        setTimeout(() => {
+            tokenInput.focus();
+            tokenInput.scrollIntoView({ behavior: "smooth", block: "center" });
+        }, 50);
     }
 }
 
@@ -4109,11 +4366,14 @@ function openBottomSheet(target) {
     const overlay = document.getElementById('sheetOverlay');
     const sheet = document.getElementById('bottomSheet');
     const searchInput = document.getElementById('sheetSearchInput');
+    const repeaterOpts = document.getElementById('sheetRepeaterOptions');
     
     if (target === 'name') {
-        searchInput.placeholder = "氏名を直接入力 または 検索 (かな対応)...";
+        searchInput.placeholder = "氏名を直接入力 または 検索 (読み仮名・住所対応)...";
+        if (repeaterOpts) repeaterOpts.style.display = "flex";
     } else {
         searchInput.placeholder = "金額・物品名を直接入力 または 検索 (かな対応)...";
+        if (repeaterOpts) repeaterOpts.style.display = "none";
     }
     
     searchInput.value = '';
@@ -4159,26 +4419,60 @@ function renderSheetList() {
     const seenMap = new Set();
 
     if (currentSheetTarget === 'name') {
-        // 1. ローカル名簿レコード (新しい順)
+        // 1. ローカル名簿レコード全件から同名集約（新しい順、昨年金額・最新金額・住所・読み仮名・敬称を保持）
         const sortedLocal = [...dbRecords].sort((a, b) => {
-            const da = parseFlexibleDate(a.timestamp || a.date);
-            const db = parseFlexibleDate(b.timestamp || b.date);
+            const da = recordDate(a);
+            const db = recordDate(b);
             return (db ? db.getTime() : 0) - (da ? da.getTime() : 0);
         });
 
+        const lastYear = new Date().getFullYear() - 1;
+        const aggMap = new Map();
         for (const r of sortedLocal) {
             const val = String(r.name ?? "").trim();
             if (!val || val.startsWith("¥") || val.startsWith("\\") || val.startsWith("合計") || val.startsWith("物品まとめ")) continue;
 
-            if (!seenMap.has(val)) {
-                seenMap.add(val);
-                if (!normQuery || kanaNormalize(val).includes(normQuery) || kanaNormalize(r.address).includes(normQuery)) {
-                    combinedList.push({
-                        value: val,
-                        subText: r.address || "",
-                        source: "device"
-                    });
+            const rd = recordDate(r);
+            const recYear = rd ? rd.getFullYear() : null;
+            if (!aggMap.has(val)) {
+                aggMap.set(val, {
+                    value: val,
+                    address: r.address || "",
+                    kana: r.kana || "",
+                    honorific: r.honorific || "",
+                    lastAmount: r.amount || "",
+                    lastTemplate: inferRecordTemplate(r),
+                    lastYearAmount: recYear === lastYear ? (r.amount || "") : "",
+                    count: 1,
+                    source: "device"
+                });
+            } else {
+                const entry = aggMap.get(val);
+                entry.count++;
+                if (!entry.address && r.address) entry.address = r.address;
+                if (!entry.kana && r.kana) entry.kana = r.kana;
+                if (!entry.honorific && r.honorific) entry.honorific = r.honorific;
+                if (!entry.lastYearAmount && recYear === lastYear && r.amount) {
+                    entry.lastYearAmount = r.amount;
                 }
+            }
+        }
+
+        for (const entry of aggMap.values()) {
+            seenMap.add(entry.value);
+            if (!normQuery ||
+                kanaNormalize(entry.value).includes(normQuery) ||
+                kanaNormalize(entry.kana).includes(normQuery) ||
+                kanaNormalize(entry.address).includes(normQuery)) {
+                const subParts = [];
+                if (entry.lastYearAmount) {
+                    subParts.push(`昨年: ${stripEmptyTag(entry.lastYearAmount)}`);
+                } else if (entry.lastAmount) {
+                    subParts.push(`前回: ${stripEmptyTag(entry.lastAmount)}`);
+                }
+                if (entry.address) subParts.push(entry.address);
+                entry.subText = subParts.join(" / ");
+                combinedList.push(entry);
             }
         }
 
@@ -4202,13 +4496,13 @@ function renderSheetList() {
     } else {
         // 金額・物品
         const sortedLocal = [...dbRecords].sort((a, b) => {
-            const da = parseFlexibleDate(a.timestamp || a.date);
-            const db = parseFlexibleDate(b.timestamp || b.date);
+            const da = recordDate(a);
+            const db = recordDate(b);
             return (db ? db.getTime() : 0) - (da ? da.getTime() : 0);
         });
 
         for (const r of sortedLocal) {
-            const val = String(r.amount ?? "").trim();
+            const val = stripEmptyTag(String(r.amount ?? "").trim());
             if (!val) continue;
 
             if (!seenMap.has(val)) {
@@ -4225,7 +4519,7 @@ function renderSheetList() {
 
         const cloudItems = suggestData.items || [];
         for (const ci of cloudItems) {
-            const val = String(ci ?? "").trim();
+            const val = stripEmptyTag(String(ci ?? "").trim());
             if (!val) continue;
 
             if (!seenMap.has(val)) {
@@ -4250,34 +4544,58 @@ function renderSheetList() {
     }
 
     if (combinedList.length === 0) {
-        content.innerHTML = '<div class="empty-message" style="padding: 24px; text-align: center; color: #94a3b8; font-size: 14px;">該当する候補がありません。<br>上の入力欄にそのまま入力して決定ボタンを押してください。</div>';
+        content.innerHTML = '<div class="empty-message" style="padding: 24px; text-align: center; color: #6b5e55; font-size: 14px;">該当する候補がありません。<br>上の入力欄にそのまま入力して決定ボタンを押してください。</div>';
         return;
     }
 
     combinedList.slice(0, 50).forEach(item => {
         const div = document.createElement('div');
         div.className = 'list-item';
-        div.style.cssText = 'padding: 12px 16px; border-bottom: 1px solid #f1f5f9; display: flex; justify-content: space-between; align-items: center; cursor: pointer;';
+        div.style.cssText = 'padding: 12px 16px; border-bottom: 1px solid #ede6da; display: flex; justify-content: space-between; align-items: center; cursor: pointer;';
 
         const badgeClass = item.source === "device" ? "badge-device" : "badge-cloud";
-        const badgeLabel = item.source === "device" ? "端末" : "クラウド";
+        const badgeLabel = item.source === "device" ? (item.count > 1 ? `端末 (${item.count}回)` : "端末") : "クラウド";
 
         div.innerHTML = `
             <div style="flex: 1; display: flex; flex-direction: column;">
-                <div style="display: flex; align-items: center;">
-                    <span style="font-size: 15px; font-weight: 600; color: #1e293b;">${escapeHTML(item.value)}</span>
+                <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 4px;">
+                    <span style="font-size: 15px; font-weight: 600; color: #1f1a17;">${escapeHTML(item.value)}</span>
                     <span class="badge-source ${badgeClass}">${badgeLabel}</span>
                 </div>
-                ${item.subText ? `<div style="font-size: 12px; color: #64748b; margin-top: 2px;">${escapeHTML(item.subText)}</div>` : ''}
+                ${item.subText ? `<div style="font-size: 12px; color: #6b5e55; margin-top: 2px;">${escapeHTML(item.subText)}</div>` : ''}
             </div>
-            <i class="fa-solid fa-chevron-right" style="color: #cbd5e1; font-size: 13px;"></i>
+            <i class="fa-solid fa-chevron-right" style="color: #c4b5a5; font-size: 13px;"></i>
         `;
 
         div.onclick = () => {
             if (currentSheetTarget === 'name') {
                 document.getElementById('nameInput').value = item.value;
-                if (item.subText && document.getElementById('addressInput')) {
-                    document.getElementById('addressInput').value = item.subText;
+                if (item.address && document.getElementById('addressInput')) {
+                    document.getElementById('addressInput').value = item.address;
+                }
+                if (item.kana && document.getElementById('kanaInput')) {
+                    document.getElementById('kanaInput').value = item.kana;
+                }
+                if (item.honorific) {
+                    applyHonorificToForm(item.honorific);
+                }
+                const fillAmountChk = document.getElementById('chkFillLastAmount');
+                if (fillAmountChk && fillAmountChk.checked && item.lastAmount) {
+                    const tmpl = item.lastTemplate || "free";
+                    selectTemplate(tmpl);
+                    const parsedVal = parseAmountForForm({ template: tmpl, amount: item.lastAmount });
+                    if (tmpl === "10000en" || tmpl === "1000en") {
+                        const amountSelect = document.getElementById('amountSelect');
+                        if (amountSelect) amountSelect.value = parsedVal;
+                        if (document.getElementById('amountInput')) document.getElementById('amountInput').value = parsedVal;
+                    } else if (document.getElementById('amountInput')) {
+                        document.getElementById('amountInput').value = parsedVal;
+                    }
+                    const emptyChk = document.getElementById('emptyCheck');
+                    if (emptyChk) {
+                        emptyChk.checked = hasEmptyTag(item.lastAmount);
+                        updateEmptyCheckStyle();
+                    }
                 }
             } else {
                 document.getElementById('amountInput').value = item.value;
@@ -4418,11 +4736,20 @@ function updateBatchCount() {
     // 選択0件のときはツールバーごと非表示、1件以上で表示
     const toolbar = document.getElementById('batchToolbar');
     if (toolbar) toolbar.style.display = count > 0 ? 'flex' : 'none';
-    // 一括印刷・選択分CSV・選択削除の3ボタンをまとめて表示制御（ツールバー内なので常に表示でよいが、既存コードとの互換のため残す）
-    for (const id of ['btnBatchPrint', 'btnBatchExport', 'btnBatchDelete']) {
+    for (const id of ['btnBatchPrint', 'btnBatchLetter', 'btnBatchExport', 'btnBatchDelete']) {
         const btn = document.getElementById(id);
         if (btn) btn.style.display = count > 0 ? 'inline-flex' : 'none';
     }
+}
+
+// 選択した人に御礼状を作成（letter.html へ遷移）
+function batchCreateLetter() {
+    const selectedIds = Array.from(document.querySelectorAll('.record-checkbox:checked')).map(cb => cb.value);
+    if (selectedIds.length === 0) {
+        showToast('御礼状を作成するレコードを選択してください', 'error');
+        return;
+    }
+    window.location.href = `letter.html?mode=orei&ids=${encodeURIComponent(selectedIds.join(","))}`;
 }
 
 // 一括印刷
@@ -4596,7 +4923,7 @@ function parseKanjiNumber(str) {
 // ==========================================
 // 集計の期間切替・前年同期比較
 // ==========================================
-let statsPeriod = "all"; // "today"|"month"|"year"|"all"|"custom"
+let statsPeriod = "year"; // "today"|"month"|"year"|"last_year"|"all"|"custom"
 let statsCustomFrom = null;
 let statsCustomTo = null;
 
@@ -4665,6 +4992,12 @@ function getStatsRange(period) {
         const to = new Date(now.getFullYear(), 11, 31, 23, 59, 59, 999);
         return { from, to, label: "今年" };
     }
+    if (period === "last_year") {
+        const y = now.getFullYear() - 1;
+        const from = new Date(y, 0, 1, 0, 0, 0, 0);
+        const to = new Date(y, 11, 31, 23, 59, 59, 999);
+        return { from, to, label: "昨年" };
+    }
     if (period === "custom") {
         if (!statsCustomFrom || !statsCustomTo) return null;
         const from = new Date(statsCustomFrom + "T00:00:00");
@@ -4715,7 +5048,11 @@ function setStatsPeriod(p) {
     const customWrap = document.getElementById("statsCustomRange");
     if (customWrap) customWrap.style.display = (p === "custom") ? "flex" : "none";
     document.querySelectorAll(".stats-period-btn").forEach(btn => {
-        btn.classList.toggle("active", btn.id === "statsPeriod" + p.charAt(0).toUpperCase() + p.slice(1));
+        const dp = btn.getAttribute("data-period");
+        const isMatch = dp
+            ? dp === p
+            : btn.id === "statsPeriod" + p.charAt(0).toUpperCase() + p.slice(1);
+        btn.classList.toggle("active", isMatch);
     });
     updateDashboardStats();
 }
@@ -4895,7 +5232,7 @@ async function renderQueueModalList() {
                 <span style="font-size: 10px; color: #94a3b8; margin-top: 4px;">登録日時: ${escapeHTML(formatDateForDisplay(record.date))}</span>
             </div>
             <div style="position: absolute; right: 12px; top: 50%; transform: translateY(-50%); display: flex; gap: 6px; z-index: 5;">
-                <button type="button" class="btn queue-send-btn" style="padding: 6px 8px; font-size: 11px; background: #e0f2fe; color: #0284c7; min-height: 28px; width: auto; border: 1px solid #bae6fd; border-radius: 4px; font-weight: 600;">
+                <button type="button" class="btn queue-send-btn" style="padding: 6px 8px; font-size: 11px; background: #f5ebe0; color: #7c1d2a; min-height: 28px; width: auto; border: 1px solid #dfd5c7; border-radius: 4px; font-weight: 600;">
                     送信
                 </button>
                 <button type="button" class="btn queue-drop-btn" style="padding: 6px 8px; font-size: 11px; background: #fee2e2; color: #ef4444; min-height: 28px; width: auto; border: 1px solid #fecaca; border-radius: 4px; font-weight: 600;">
@@ -5126,8 +5463,8 @@ function openCsvImportModal() {
     const modal = document.getElementById("csvImportModal");
     const overlay = document.getElementById("csvImportModalOverlay");
     if (modal && overlay) {
-        modal.classList.add("open");
-        overlay.classList.add("open");
+        modal.classList.add("active");
+        overlay.classList.add("active");
     }
 }
 
@@ -5135,29 +5472,77 @@ function closeCsvImportModal() {
     const modal = document.getElementById("csvImportModal");
     const overlay = document.getElementById("csvImportModalOverlay");
     if (modal && overlay) {
-        modal.classList.remove("open");
-        overlay.classList.remove("open");
+        modal.classList.remove("active");
+        overlay.classList.remove("active");
     }
 }
 
+// ダブルクォート対応の1行CSVパーサ
+function parseCsvLine(line) {
+    const result = [];
+    let cur = "";
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (inQuotes) {
+            if (ch === '"') {
+                if (i + 1 < line.length && line[i + 1] === '"') {
+                    cur += '"';
+                    i++;
+                } else {
+                    inQuotes = false;
+                }
+            } else {
+                cur += ch;
+            }
+        } else {
+            if (ch === '"') {
+                inQuotes = true;
+            } else if (ch === ',') {
+                result.push(cur.trim());
+                cur = "";
+            } else {
+                cur += ch;
+            }
+        }
+    }
+    result.push(cur.trim());
+    return result;
+}
+
+// UTF-8 / Shift-JIS 自動判別読み込み
 function handleCsvFileSelect(e) {
     const file = e.target.files[0];
     if (!file) return;
 
     const reader = new FileReader();
     reader.onload = function(evt) {
-        let text = evt.target.result;
+        const buffer = evt.target.result;
+        let text = "";
+        try {
+            const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
+            text = utf8Decoder.decode(buffer);
+        } catch (_) {
+            try {
+                const sjisDecoder = new TextDecoder("shift_jis");
+                text = sjisDecoder.decode(buffer);
+            } catch (e2) {
+                text = new TextDecoder("utf-8").decode(buffer);
+            }
+        }
+        // UTF-8 BOM除去
+        if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
         parseAndPreviewCsv(text);
     };
-    reader.readAsText(file, "utf-8");
+    reader.readAsArrayBuffer(file);
 }
 
 function parseAndPreviewCsv(text) {
-    const lines = text.split(/\r\n|\n/).filter(line => line.trim() !== "");
+    const lines = text.split(/\r\n|\n|\r/).filter(line => line.trim() !== "");
     if (lines.length === 0) { alert("CSVファイルが空です"); return; }
 
     parsedCsvRecords = [];
-    const headers = lines[0].split(",").map(h => h.trim().replace(/^"|"$/g, ""));
+    const headers = parseCsvLine(lines[0]);
     
     let nameIdx = headers.findIndex(h => h.includes("氏名") || h.includes("名前") || h.includes("奉納者"));
     let amountIdx = headers.findIndex(h => h.includes("金額") || h.includes("物品") || h.includes("初穂料"));
@@ -5167,12 +5552,13 @@ function parseAndPreviewCsv(text) {
     let kanaIdx = headers.findIndex(h => h.includes("読み仮名") || h.includes("ふりがな") || h.includes("フリガナ"));
     // 「日時」列（本アプリのCSVエクスポート形式）があれば取込時にそのまま登録日として使う
     let dateIdx = headers.findIndex(h => h.includes("日時") || h.includes("日付") || h.includes("登録日"));
+    let templateIdx = headers.findIndex(h => h.includes("テンプレート") || h.includes("台紙"));
 
     if (nameIdx === -1) nameIdx = 0;
     if (amountIdx === -1) amountIdx = 1;
 
     for (let i = 1; i < lines.length; i++) {
-        const cols = lines[i].split(",").map(c => c.trim().replace(/^"|"$/g, ""));
+        const cols = parseCsvLine(lines[i]);
         if (cols.length <= nameIdx) continue;
 
         const name = cols[nameIdx] || "";
@@ -5181,9 +5567,23 @@ function parseAndPreviewCsv(text) {
         const address = addressIdx !== -1 && cols[addressIdx] ? cols[addressIdx] : "";
         const kana = kanaIdx !== -1 && cols[kanaIdx] ? cols[kanaIdx] : "";
         const csvDate = dateIdx !== -1 && cols[dateIdx] ? cols[dateIdx] : "";
+        const csvTemplate = templateIdx !== -1 && cols[templateIdx] ? cols[templateIdx] : "";
+
+        let templateKey = "free";
+        if (csvTemplate.includes("萬") || String(amount).includes("萬圓")) templateKey = "10000en";
+        else if (csvTemplate.includes("阡") || String(amount).includes("阡圓")) templateKey = "1000en";
 
         if (name) {
-            parsedCsvRecords.push({ name, amount, bagNo, address, kana, date: csvDate, templateType: String(amount).includes("萬") ? "10000en" : "free" });
+            parsedCsvRecords.push({
+                name,
+                amount,
+                bagNo,
+                address,
+                kana,
+                date: csvDate,
+                template: templateKey,
+                templateType: templateKey
+            });
         }
     }
 
@@ -5194,19 +5594,19 @@ function parseAndPreviewCsv(text) {
 
     if (container && parsedCsvRecords.length > 0) {
         let html = `<table style="width: 100%; border-collapse: collapse; font-size: 12px;">
-            <thead><tr style="background: #f1f5f9; text-align: left;">
-                <th style="padding: 6px; border: 1px solid #cbd5e1;">氏名</th>
-                <th style="padding: 6px; border: 1px solid #cbd5e1;">金額/物品</th>
-                <th style="padding: 6px; border: 1px solid #cbd5e1;">袋番号</th>
-                <th style="padding: 6px; border: 1px solid #cbd5e1;">住所</th>
+            <thead><tr style="background: #f2ece2; text-align: left;">
+                <th style="padding: 6px; border: 1px solid #dfd5c7;">氏名</th>
+                <th style="padding: 6px; border: 1px solid #dfd5c7;">金額/物品</th>
+                <th style="padding: 6px; border: 1px solid #dfd5c7;">袋番号</th>
+                <th style="padding: 6px; border: 1px solid #dfd5c7;">住所</th>
             </tr></thead><tbody>`;
         
         parsedCsvRecords.slice(0, 5).forEach(r => {
             html += `<tr>
-                <td style="padding: 6px; border: 1px solid #cbd5e1;">${r.name}</td>
-                <td style="padding: 6px; border: 1px solid #cbd5e1;">${r.amount}</td>
-                <td style="padding: 6px; border: 1px solid #cbd5e1;">${r.bagNo}</td>
-                <td style="padding: 6px; border: 1px solid #cbd5e1;">${r.address}</td>
+                <td style="padding: 6px; border: 1px solid #dfd5c7;">${escapeHTML(r.name)}</td>
+                <td style="padding: 6px; border: 1px solid #dfd5c7;">${escapeHTML(r.amount)}</td>
+                <td style="padding: 6px; border: 1px solid #dfd5c7;">${escapeHTML(r.bagNo)}</td>
+                <td style="padding: 6px; border: 1px solid #dfd5c7;">${escapeHTML(r.address)}</td>
             </tr>`;
         });
         html += `</tbody></table>`;
@@ -5214,6 +5614,11 @@ function parseAndPreviewCsv(text) {
         if (countText) countText.textContent = `検出された名簿件数: 全 ${parsedCsvRecords.length} 件`;
         if (previewArea) previewArea.style.display = "block";
         if (btnExec) btnExec.disabled = false;
+    } else if (container) {
+        container.innerHTML = '<div style="padding: 12px; color: #6b5e55;">有効なデータが見つかりませんでした。</div>';
+        if (countText) countText.textContent = "検出された名簿件数: 0 件";
+        if (previewArea) previewArea.style.display = "block";
+        if (btnExec) btnExec.disabled = true;
     }
 }
 
@@ -5233,13 +5638,15 @@ async function executeCsvImport() {
             id: id,
             date: recordDateValue,
             timestamp: importTimestamp,
-            templateType: rec.templateType,
+            template: rec.template || "free",
+            templateType: rec.templateType || rec.template || "free",
             name: rec.name,
             honorific: "様",
             amount: rec.amount,
             bagNo: rec.bagNo,
             address: rec.address,
             kana: rec.kana || "",
+            receiptPrinted: false,
             sync: "pending"
         };
         await idbPutRecord(recordData);
@@ -5250,6 +5657,17 @@ async function executeCsvImport() {
         imported++;
     }
 
+    parsedCsvRecords = [];
+    const fileInput = document.getElementById("csvFileInput");
+    if (fileInput) fileInput.value = "";
+    const previewArea = document.getElementById("csvPreviewArea");
+    if (previewArea) previewArea.style.display = "none";
+    const btnExec = document.getElementById("btnExecuteCsvImport");
+    if (btnExec) btnExec.disabled = true;
+
+    renderTable();
+    await buildSuggestData();
+    await renderSyncStatus();
     closeCsvImportModal();
     showToast(`${imported} 件の名簿を一括インポートしました！`);
     if (gasUrl) pushPendingRecords().catch(() => {});
@@ -5344,13 +5762,40 @@ function saveReceiptCustomPaperSize() {
     localStorage.setItem("pdf_mail_merge_receipt_paper_h", h);
 }
 
+// 領収書発行済みマークの保存
+async function markReceiptPrinted(targetId) {
+    if (!targetId) return;
+    const rec = dbRecords.find(r => r.id === targetId);
+    if (!rec) return;
+    rec.receiptPrinted = true;
+    try {
+        await idbPutRecord(rec);
+    } catch (e) {
+        console.warn("領収書済フラグの保存失敗:", e);
+    }
+    renderTable();
+}
+
 // 7. 単独での奉納受領証（領収書）印刷 (用紙サイズ・@page設定付き)
-async function printReceiptSingle() {
-    const rawNameInput = document.getElementById("nameInput") ? document.getElementById("nameInput").value.trim() : "";
+// targetRecord を渡すとフォームの値ではなく対象レコードから発行する（袋番号繰り上げ後のズレ防止）
+async function printReceiptSingle(targetRecord = null) {
+    const useRec = targetRecord && typeof targetRecord === "object" ? targetRecord : null;
+    const rawNameInput = useRec
+        ? String(useRec.name || "").trim()
+        : (document.getElementById("nameInput") ? document.getElementById("nameInput").value.trim() : "");
     const amountSelect = document.getElementById("amountSelect");
-    let rawAmountInput = currentTemplate === "free" ? (document.getElementById("amountInput") ? document.getElementById("amountInput").value.trim() : "") : (amountSelect ? amountSelect.value : (document.getElementById("amountInput") ? document.getElementById("amountInput").value.trim() : ""));
-    const bagNoInput = (document.getElementById("bagNoInput") ? document.getElementById("bagNoInput").value : "").trim();
-    const rawAddressInput = (document.getElementById("addressInput") ? document.getElementById("addressInput").value : "").trim();
+    const tmpl = useRec ? inferRecordTemplate(useRec) : currentTemplate;
+    let rawAmountInput = useRec
+        ? stripEmptyTag(String(useRec.amount || "").trim())
+        : (tmpl === "free"
+            ? (document.getElementById("amountInput") ? document.getElementById("amountInput").value.trim() : "")
+            : (amountSelect ? amountSelect.value : (document.getElementById("amountInput") ? document.getElementById("amountInput").value.trim() : "")));
+    const bagNoInput = useRec
+        ? String(useRec.bagNo || useRec.bag_no || "").trim()
+        : ((document.getElementById("bagNoInput") ? document.getElementById("bagNoInput").value : "").trim());
+    const rawAddressInput = useRec
+        ? String(useRec.address || "").trim()
+        : ((document.getElementById("addressInput") ? document.getElementById("addressInput").value : "").trim());
     const rawIssuerName = localStorage.getItem("pdf_mail_merge_receipt_issuer") || "奉納事業実行委員会";
     const rawIssuerAddress = localStorage.getItem("pdf_mail_merge_receipt_issuer_address") || "";
 
@@ -5366,8 +5811,24 @@ async function printReceiptSingle() {
     }
 
     let displayAmount = amountInput;
-    if (currentTemplate === "10000en") displayAmount = `一金 ${amountInput || "一"}萬圓也`;
-    else if (currentTemplate === "1000en") displayAmount = `一金 ${amountInput || "一"}阡圓也`;
+    if (useRec) {
+        if (displayAmount.startsWith("金") && !displayAmount.startsWith("一金")) {
+            displayAmount = "一" + displayAmount;
+        }
+    } else {
+        if (tmpl === "10000en") displayAmount = `一金 ${amountInput || "一"}萬圓也`;
+        else if (tmpl === "1000en") displayAmount = `一金 ${amountInput || "一"}阡圓也`;
+    }
+
+    // 領収書済フラグを付ける対象レコードIDを解決
+    let targetId = useRec ? useRec.id : editingRecordId;
+    if (!targetId) {
+        const matched = dbRecords.find(r =>
+            String(r.name || "").trim() === rawNameInput &&
+            (!bagNoInput || String(r.bagNo || r.bag_no || "").trim() === bagNoInput)
+        );
+        if (matched) targetId = matched.id;
+    }
 
     showToast("📄 奉納受領証（領収書）を発行中...");
 
@@ -5489,6 +5950,9 @@ async function printReceiptSingle() {
     if (printWin) {
         printWin.document.write(receiptHtml);
         printWin.document.close();
+        if (targetId) {
+            await markReceiptPrinted(targetId);
+        }
     } else {
         alert("ポップアップがブロックされました。ブラウザの設定でポップアップ許可をしてください。");
     }

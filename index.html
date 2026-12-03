@@ -9,7 +9,7 @@
     <link rel="manifest" href="manifest.json">
     <link rel="apple-touch-icon" href="icon-180.png">
     <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-    <meta name="theme-color" content="#4f46e5">
+    <meta name="theme-color" content="#7c1d2a">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="奉納ビラ">
@@ -29,16 +29,19 @@
 
     <style>
         :root {
-            --bg-gradient: linear-gradient(135deg, #fdfbfb 0%, #ebedee 100%);
-            --glass-bg: rgba(255, 255, 255, 0.85);
-            --glass-border: rgba(255, 255, 255, 0.4);
-            --text-primary: #1e293b;
-            --text-secondary: #64748b;
-            --accent: #4f46e5;
-            --accent-hover: #4338ca;
-            --success: #059669;
-            --danger: #dc2626;
-            --warning: #d97706;
+            --bg-gradient: linear-gradient(135deg, #f7f4ee 0%, #ede6da 100%);
+            --glass-bg: rgba(255, 253, 249, 0.92);
+            --glass-border: rgba(223, 213, 199, 0.8);
+            --border-soft: #dfd5c7;
+            --surface-muted: #f2ece2;
+            --text-primary: #1f1a17;
+            --text-secondary: #6b5e55;
+            --accent: #7c1d2a;
+            --accent-hover: #5a131d;
+            --accent-soft: rgba(124, 29, 42, 0.08);
+            --success: #2e6b4e;
+            --danger: #b91c1c;
+            --warning: #b45309;
             --card-radius: 16px;
             --font-main: 'Noto Sans JP', sans-serif;
             --font-title: 'Outfit', 'Noto Sans JP', sans-serif;
@@ -65,19 +68,61 @@
             display: grid;
             grid-template-columns: 1fr 1fr;
             gap: 24px;
+            align-items: start;
         }
 
-        @media (max-width: 1024px) {
+        /* iPad縦（768〜1024px portrait）および狭幅画面での1カラム化＆下部アクションバー表示 */
+        @media (max-width: 1024px) and (orientation: portrait), (max-width: 900px) {
+            body {
+                padding-bottom: 84px; /* 下部固定バーの分 */
+            }
             .container {
                 grid-template-columns: 1fr;
             }
+            .right-panel {
+                position: relative !important;
+                top: auto !important;
+                max-height: none !important;
+                z-index: 10;
+            }
+            .right-panel > .card {
+                max-height: none !important;
+            }
+            .preview-container {
+                min-height: 360px;
+                height: 46vh;
+            }
+            .mobile-action-bar {
+                display: flex !important;
+                position: fixed;
+                bottom: 0;
+                left: 0;
+                right: 0;
+                z-index: 200;
+                background: rgba(255, 253, 249, 0.96);
+                backdrop-filter: blur(12px);
+                border-top: 1px solid var(--border-soft);
+                padding: 10px 16px;
+                gap: 10px;
+                box-shadow: 0 -4px 16px rgba(31, 26, 23, 0.08);
+            }
+            .mobile-action-bar .btn {
+                flex: 1;
+                padding: 13px 10px;
+                font-size: 15px;
+                font-weight: 600;
+                border-radius: 10px;
+            }
+            .toast {
+                bottom: 90px !important;
+            }
         }
 
-        /* モバイル最適化（スマホ用） */
-        @media (max-width: 768px) {
+        /* モバイル最適化（スマホ用：767px以下） */
+        @media (max-width: 767px) {
             body {
                 padding: 8px;
-                padding-bottom: 80px; /* 下部固定バーの分 */
+                padding-bottom: 84px; /* 下部固定バーの分 */
             }
             .container {
                 display: flex;
@@ -90,17 +135,12 @@
                 margin-bottom: 4px;
             }
             header h1 {
-                font-size: 14px;
+                font-size: 15px;
                 gap: 6px;
             }
             header .status {
                 font-size: 11px;
                 padding: 4px 8px;
-            }
-            /* #1 プレビューの高さ縮小 (Stickyは解除) */
-            .right-panel {
-                position: relative;
-                z-index: 10;
             }
             .right-panel .card {
                 padding: 10px;
@@ -112,7 +152,7 @@
             .preview-container {
                 min-height: 32vh !important;
                 height: 35vh !important;
-                box-shadow: 0 4px 12px -4px rgba(0,0,0,0.15);
+                box-shadow: 0 4px 12px -4px rgba(31, 26, 23, 0.15);
             }
             /* #3 プレビュー内の印刷ボタンを非表示（下部固定バーに移動） */
             .right-panel .card-title .btn {
@@ -154,7 +194,7 @@
                 max-width: 100% !important;
                 flex: 1;
             }
-            /* #5 名簿テーブルのカード化 */
+            /* #5 名簿テーブルのカード化（スマホ専用） */
             .table-responsive table thead {
                 display: none;
             }
@@ -168,9 +208,9 @@
             .table-responsive table tr {
                 padding: 12px;
                 margin-bottom: 8px;
-                border: 1px solid #e2e8f0;
+                border: 1px solid var(--border-soft);
                 border-radius: 8px;
-                background: #fff;
+                background: #fffdf9;
             }
             .table-responsive table td {
                 padding: 4px 0;
@@ -191,7 +231,9 @@
                 justify-content: flex-end;
                 padding-top: 8px;
                 margin-top: 4px;
-                border-top: 1px solid #e2e8f0;
+                border-top: 1px solid var(--border-soft);
+                position: static !important;
+                box-shadow: none !important;
             }
             /* トースト位置調整 */
             .toast {
@@ -201,32 +243,9 @@
             }
         }
 
-        /* #3 下部固定アクションバー（スマホ専用） */
+        /* #3 下部固定アクションバー（スマホ・iPad縦） */
         .mobile-action-bar {
             display: none;
-        }
-        @media (max-width: 768px) {
-            .mobile-action-bar {
-                display: flex;
-                position: fixed;
-                bottom: 0;
-                left: 0;
-                right: 0;
-                z-index: 200;
-                background: rgba(255,255,255,0.95);
-                backdrop-filter: blur(12px);
-                border-top: 1px solid #cbd5e1;
-                padding: 10px 16px;
-                gap: 10px;
-                box-shadow: 0 -4px 16px rgba(0,0,0,0.08);
-            }
-            .mobile-action-bar .btn {
-                flex: 1;
-                padding: 14px;
-                font-size: 15px;
-                font-weight: 600;
-                border-radius: 10px;
-            }
         }
 
         /* ボトムシート（半画面モーダル） */
@@ -288,14 +307,14 @@
         }
         .search-input:focus {
             outline: none;
-            border-color: #4f46e5;
+            border-color: var(--accent);
             background: #fff;
         }
         .btn-close {
             background: none;
             border: none;
             font-size: 24px;
-            color: #64748b;
+            color: var(--text-secondary);
             cursor: pointer;
             padding: 0 5px;
         }
@@ -303,8 +322,8 @@
         .tabs {
             display: flex;
             overflow-x: auto;
-            border-bottom: 1px solid #e2e8f0;
-            background: #fff;
+            border-bottom: 1px solid var(--border-soft);
+            background: #fffdf9;
             padding: 0 10px;
             -ms-overflow-style: none;
             scrollbar-width: none;
@@ -316,26 +335,26 @@
             border: none;
             font-size: 14px;
             font-weight: 600;
-            color: #64748b;
+            color: var(--text-secondary);
             white-space: nowrap;
             cursor: pointer;
             border-bottom: 3px solid transparent;
         }
         .tab-btn.active {
-            color: #4f46e5;
-            border-bottom-color: #4f46e5;
+            color: var(--accent);
+            border-bottom-color: var(--accent);
         }
         
         .sheet-content {
             flex: 1;
             overflow-y: auto;
             padding: 10px 0;
-            background: #f8fafc;
+            background: #f7f4ee;
         }
         .list-item {
             padding: 16px 20px;
-            background: #fff;
-            border-bottom: 1px solid #f1f5f9;
+            background: #fffdf9;
+            border-bottom: 1px solid #ede6da;
             font-size: 16px;
             font-weight: 600;
             display: flex;
@@ -344,18 +363,18 @@
             cursor: pointer;
         }
         .list-item:active {
-            background: #e2e8f0;
+            background: #ede6da;
         }
         .list-item-sub {
             font-size: 12px;
-            color: #94a3b8;
+            color: var(--text-secondary);
             font-weight: normal;
         }
         
         .btn-confirm-new {
             margin: 16px 20px;
             padding: 14px;
-            background: #4f46e5;
+            background: var(--accent);
             color: #fff;
             border: none;
             border-radius: 8px;
@@ -363,7 +382,7 @@
             font-weight: 600;
             width: calc(100% - 40px);
             display: none;
-            box-shadow: 0 4px 12px rgba(79, 70, 229, 0.2);
+            box-shadow: 0 4px 12px rgba(124, 29, 42, 0.22);
             cursor: pointer;
         }
         .btn-confirm-new.show {
@@ -409,17 +428,17 @@
             padding: 16px 24px;
             background: var(--glass-bg);
             backdrop-filter: blur(12px);
-            border: 1px solid rgba(255,255,255,0.7);
+            border: 1px solid var(--border-soft);
             border-radius: var(--card-radius);
             margin-bottom: 8px;
-            box-shadow: 0 4px 24px 0 rgba(31, 38, 135, 0.05);
+            box-shadow: 0 4px 20px 0 rgba(31, 26, 23, 0.06);
         }
 
         header h1 {
             font-family: var(--font-title);
             font-size: 24px;
             font-weight: 800;
-            background: linear-gradient(to right, #4f46e5, #c026d3);
+            background: linear-gradient(to right, #7c1d2a, #4a1019);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
             display: flex;
@@ -429,7 +448,7 @@
             gap: 12px;
         }
 
-        @media (max-width: 768px) {
+        @media (max-width: 767px) {
             header h1 {
                 font-size: 18px;
             }
@@ -440,11 +459,11 @@
             display: flex;
             align-items: center;
             gap: 8px;
-            background: rgba(79, 70, 229, 0.08);
+            background: var(--accent-soft);
             padding: 6px 12px;
             border-radius: 20px;
-            border: 1px solid rgba(79, 70, 229, 0.2);
-            color: #4338ca;
+            border: 1px solid rgba(124, 29, 42, 0.22);
+            color: var(--accent);
             white-space: nowrap;
             flex-shrink: 0;
         }
@@ -465,14 +484,14 @@
             gap: 20px;
         }
 
-        /* 共通カードスタイル (ガラスモーフィズム) */
+        /* 共通カードスタイル (和紙調カード) */
         .card {
             background: var(--glass-bg);
             backdrop-filter: blur(12px);
-            border: 1px solid rgba(255,255,255,0.7);
+            border: 1px solid var(--border-soft);
             border-radius: var(--card-radius);
             padding: 24px;
-            box-shadow: 0 4px 24px 0 rgba(31, 38, 135, 0.05);
+            box-shadow: 0 4px 20px 0 rgba(31, 26, 23, 0.05);
             transition: transform 0.2s, box-shadow 0.2s;
         }
 
@@ -503,8 +522,8 @@
         .form-control {
             width: 100%;
             padding: 12px 16px;
-            background: rgba(255, 255, 255, 0.9);
-            border: 1px solid #cbd5e1;
+            background: rgba(255, 255, 255, 0.94);
+            border: 1px solid var(--border-soft);
             border-radius: 8px;
             color: var(--text-primary);
             font-size: 15px;
@@ -515,7 +534,7 @@
         .form-control:focus {
             outline: none;
             border-color: var(--accent);
-            box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.15);
+            box-shadow: 0 0 0 3px rgba(124, 29, 42, 0.14);
             background: #ffffff;
         }
 
@@ -528,8 +547,8 @@
         }
 
         .template-btn {
-            background: rgba(255, 255, 255, 0.7);
-            border: 1px solid #cbd5e1;
+            background: rgba(255, 253, 249, 0.85);
+            border: 1px solid var(--border-soft);
             border-radius: 10px;
             padding: 14px;
             color: var(--text-secondary);
@@ -548,10 +567,10 @@
         }
 
         .template-btn.active {
-            background: rgba(79, 70, 229, 0.06);
+            background: rgba(124, 29, 42, 0.07);
             border-color: var(--accent);
             color: var(--accent);
-            box-shadow: 0 4px 12px rgba(79, 70, 229, 0.1);
+            box-shadow: 0 4px 12px rgba(124, 29, 42, 0.12);
         }
 
         /* ボタン群 */
@@ -595,17 +614,17 @@
         }
 
         .btn-success:hover {
-            background: #059669;
+            background: #23533c;
         }
 
         .btn-secondary {
-            background: rgba(255, 255, 255, 0.8);
+            background: rgba(255, 253, 249, 0.92);
             color: var(--text-primary);
-            border: 1px solid #cbd5e1;
+            border: 1px solid var(--border-soft);
         }
 
         .btn-secondary:hover {
-            background: #f1f5f9;
+            background: var(--surface-muted);
         }
 
         /* 微調整アコーディオン */
@@ -614,8 +633,8 @@
         }
 
         .accordion-header {
-            background: rgba(255, 255, 255, 0.7);
-            border: 1px solid #cbd5e1;
+            background: rgba(255, 253, 249, 0.85);
+            border: 1px solid var(--border-soft);
             padding: 14px 18px;
             border-radius: 8px;
             display: flex;
@@ -627,21 +646,21 @@
         }
 
         .accordion-header:hover {
-            background: #f8fafc;
+            background: var(--surface-muted);
         }
 
         .accordion-content {
             display: none;
             padding: 18px;
-            background: rgba(255, 255, 255, 0.5);
-            border: 1px solid #cbd5e1;
+            background: rgba(255, 253, 249, 0.72);
+            border: 1px solid var(--border-soft);
             border-top: none;
             border-radius: 0 0 8px 8px;
         }
 
         .accordion.open .accordion-header {
             border-radius: 8px 8px 0 0;
-            background: rgba(248, 250, 252, 0.9);
+            background: var(--surface-muted);
         }
 
         .accordion.open .accordion-content {
@@ -723,33 +742,29 @@
             color: var(--text-primary);
         }
 
-        /* プレビューパネル */
+        /* プレビューパネル (PC・iPad横では Sticky 固定) */
         .right-panel {
             display: flex;
             flex-direction: column;
             gap: 20px;
-            height: 100%;
+            position: sticky;
+            top: 72px;
+            align-self: start;
+            max-height: calc(100vh - 88px);
         }
 
         .preview-container {
             flex: 1;
-            min-height: 500px;
+            min-height: 440px;
             position: relative;
-            background: #f1f5f9;
+            background: #f2ece2;
             border-radius: 8px;
-            border: 1px solid #cbd5e1;
+            border: 1px solid var(--border-soft);
             overflow: hidden;
             display: flex;
             justify-content: center;
             align-items: center;
-            box-shadow: inset 0 2px 8px rgba(0,0,0,0.03);
-        }
-
-        @media (max-width: 1024px) {
-            .preview-container {
-                min-height: 400px;
-                height: 500px;
-            }
+            box-shadow: inset 0 2px 8px rgba(31, 26, 23, 0.04);
         }
 
         .preview-iframe {
@@ -846,9 +861,24 @@
         }
 
         .badge-free {
-            background: #e0e7ff;
-            color: #4f46e5;
-            border: 1px solid #c7d2fe;
+            background: #f5ebe0;
+            color: #7c1d2a;
+            border: 1px solid #dfd5c7;
+        }
+
+        .badge-receipt {
+            display: inline-flex;
+            align-items: center;
+            gap: 3px;
+            margin-left: 6px;
+            padding: 2px 7px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 700;
+            background: #ecfdf5;
+            color: #2e6b4e;
+            border: 1px solid #a7f3d0;
+            vertical-align: middle;
         }
 
         .action-btns {
@@ -994,13 +1024,14 @@
             border: 2px dashed var(--accent);
             border-radius: 12px;
             padding: 40px 20px;
-            background: rgba(99, 102, 241, 0.1);
+            background: rgba(124, 29, 42, 0.06);
             transition: all 0.3s ease;
             margin-bottom: 24px;
+            cursor: pointer;
         }
         .file-drop-zone.dragover {
-            background: rgba(99, 102, 241, 0.2);
-            border-color: #818cf8;
+            background: rgba(124, 29, 42, 0.14);
+            border-color: var(--accent-hover);
             transform: scale(1.02);
         }
         .file-drop-zone i {
@@ -1068,24 +1099,25 @@
             position: sticky;
             top: 10px;
             z-index: 900;
-            background: rgba(255, 255, 255, 0.92);
+            background: rgba(255, 253, 249, 0.94);
             backdrop-filter: blur(10px);
-            border: 1px solid rgba(226, 232, 240, 0.8);
+            border: 1px solid var(--border-soft);
             border-radius: 12px;
             padding: 8px 16px;
             display: flex;
             justify-content: center;
             align-items: center;
+            flex-wrap: wrap;
             gap: 12px;
             margin-bottom: 20px;
-            box-shadow: 0 4px 16px rgba(0,0,0,0.06);
+            box-shadow: 0 4px 16px rgba(31, 26, 23, 0.06);
         }
         .section-nav-link {
             padding: 6px 14px;
             border-radius: 20px;
             font-size: 13px;
             font-weight: 600;
-            color: #475569;
+            color: var(--text-secondary);
             text-decoration: none;
             transition: all 0.2s;
             display: inline-flex;
@@ -1093,8 +1125,8 @@
             gap: 6px;
         }
         .section-nav-link:hover {
-            background: #f1f5f9;
-            color: #0f172a;
+            background: var(--surface-muted);
+            color: var(--accent);
         }
 
         /* テーブルヘッダー固定 & 操作列スクロール固定 */
@@ -1103,7 +1135,7 @@
             max-height: 600px;
             overflow-y: auto;
             position: relative;
-            border: 1px solid #cbd5e1;
+            border: 1px solid var(--border-soft);
             border-radius: 8px;
         }
         .table-responsive table {
@@ -1114,28 +1146,29 @@
         .table-responsive thead th {
             position: sticky;
             top: 0;
-            background: #f8fafc;
+            background: #f2ece2;
             z-index: 10;
-            border-bottom: 2px solid #cbd5e1;
+            border-bottom: 2px solid var(--border-soft);
             cursor: pointer;
             user-select: none;
             white-space: nowrap;
             padding: 10px 12px;
+            color: var(--text-primary);
         }
         .table-responsive thead th:hover {
-            background: #f1f5f9;
+            background: #e8dfd2;
         }
         .table-responsive table th:last-child,
         .table-responsive table td:last-child {
             position: sticky;
             right: 0;
-            background: #ffffff;
+            background: #fffdf9;
             z-index: 5;
-            box-shadow: -3px 0 6px rgba(0,0,0,0.04);
+            box-shadow: -3px 0 6px rgba(31, 26, 23, 0.05);
             white-space: nowrap;
         }
         .table-responsive table thead th:last-child {
-            background: #f8fafc;
+            background: #f2ece2;
             z-index: 15;
         }
 
@@ -1151,20 +1184,20 @@
             border-radius: 16px;
             font-size: 12px;
             font-weight: 600;
-            background: #f1f5f9;
-            color: #475569;
-            border: 1px solid #cbd5e1;
+            background: #f2ece2;
+            color: var(--text-secondary);
+            border: 1px solid var(--border-soft);
             cursor: pointer;
             transition: all 0.15s;
             user-select: none;
         }
         .chip:hover {
-            background: #e2e8f0;
+            background: #e8dfd2;
         }
         .chip.active {
-            background: #0284c7;
+            background: var(--accent);
             color: #ffffff;
-            border-color: #0284c7;
+            border-color: var(--accent);
         }
 
         /* 集計の期間切替ボタン */
@@ -1173,20 +1206,20 @@
             border-radius: 16px;
             font-size: 12px;
             font-weight: 600;
-            background: #f1f5f9;
-            color: #475569;
-            border: 1px solid #cbd5e1;
+            background: #f2ece2;
+            color: var(--text-secondary);
+            border: 1px solid var(--border-soft);
             cursor: pointer;
             transition: all 0.15s;
             user-select: none;
         }
         .stats-period-btn:hover {
-            background: #e2e8f0;
+            background: #e8dfd2;
         }
         .stats-period-btn.active {
-            background: #4f46e5;
+            background: var(--accent);
             color: #ffffff;
-            border-color: #4f46e5;
+            border-color: var(--accent);
         }
 
         /* 出所バッジ (ボトムシート) */
@@ -1199,9 +1232,9 @@
             display: inline-block;
         }
         .badge-device {
-            background: #e0f2fe;
-            color: #0369a1;
-            border: 1px solid #bae6fd;
+            background: #f5ebe0;
+            color: #7c1d2a;
+            border: 1px solid #dfd5c7;
         }
         .badge-cloud {
             background: #fef3c7;
@@ -1213,7 +1246,7 @@
         .preview-overlay {
             position: absolute;
             top: 0; left: 0; right: 0; bottom: 0;
-            background: rgba(255, 255, 255, 0.75);
+            background: rgba(255, 253, 249, 0.8);
             backdrop-filter: blur(2px);
             z-index: 100;
             display: flex;
@@ -1226,65 +1259,201 @@
         .spinner {
             width: 40px;
             height: 40px;
-            border: 4px solid #e2e8f0;
-            border-top: 4px solid #b91c1c;
+            border: 4px solid #dfd5c7;
+            border-top: 4px solid var(--accent);
             border-radius: 50%;
             animation: spin 0.8s linear infinite;
         }
 
         /* トースト内ボタン */
         .toast-action-btn {
-            background: rgba(255, 255, 255, 0.25);
-            border: 1px solid rgba(255, 255, 255, 0.5);
+            background: rgba(255, 255, 255, 0.22);
+            border: 1px solid rgba(255, 255, 255, 0.48);
             color: #ffffff;
-            padding: 3px 10px;
-            border-radius: 4px;
+            padding: 5px 12px;
+            border-radius: 6px;
             font-size: 12px;
-            margin-left: 12px;
+            margin-left: 6px;
             cursor: pointer;
             font-weight: bold;
             transition: background 0.15s;
+            white-space: nowrap;
         }
         .toast-action-btn:hover {
-            background: rgba(255, 255, 255, 0.45);
+            background: rgba(255, 255, 255, 0.38);
+        }
+        .toast-action-btn.primary {
+            background: #fffdf9;
+            color: var(--accent);
+            border-color: #fffdf9;
+        }
+        .toast-action-btn.primary:hover {
+            background: #f7f4ee;
         }
 
         /* 金額集計に含めないのON強調 */
         .empty-check-wrap {
-            color: #475569;
+            color: var(--text-secondary);
             font-size: 14px;
             font-weight: normal;
             transition: color 0.2s;
         }
         .empty-check-wrap.highlight {
-            color: #b91c1c;
+            color: var(--accent);
             font-weight: bold;
+        }
+
+        /* 編集モード明示バナー */
+        .edit-mode-banner {
+            display: none;
+            background: #fff7ed;
+            border: 1px solid #fdba74;
+            border-left: 4px solid var(--warning);
+            border-radius: 10px;
+            padding: 12px 14px;
+            margin-bottom: 16px;
+            color: #7c2d12;
+        }
+        .edit-mode-banner.active {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        /* 設定・管理モーダル (z-index: 9500) */
+        .center-modal-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(31, 26, 23, 0.55);
+            backdrop-filter: blur(4px);
+            z-index: 9500;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+        }
+        .center-modal-overlay.active {
+            display: flex;
+        }
+        .center-modal {
+            background: #fffdf9;
+            border: 1px solid var(--border-soft);
+            border-radius: 16px;
+            width: 100%;
+            max-width: 680px;
+            max-height: 88vh;
+            display: none;
+            flex-direction: column;
+            box-shadow: 0 24px 48px rgba(31, 26, 23, 0.24);
+            overflow: hidden;
+        }
+        .center-modal.active {
+            display: flex;
+        }
+        .center-modal-header {
+            padding: 16px 20px;
+            border-bottom: 1px solid var(--border-soft);
+            background: #f2ece2;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .center-modal-body {
+            padding: 18px 20px;
+            overflow-y: auto;
+            flex: 1;
+        }
+        .settings-tab-panel {
+            display: none;
+        }
+        .settings-tab-panel.active {
+            display: block;
+        }
+
+        /* 確認ダイアログ用モーダル (重複・削除) */
+        .confirm-modal-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(31, 26, 23, 0.55);
+            backdrop-filter: blur(3px);
+            z-index: 10500;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+        }
+        .confirm-modal-overlay.active {
+            display: flex;
+        }
+        .confirm-modal {
+            background: #fffdf9;
+            border: 1px solid var(--border-soft);
+            border-radius: 16px;
+            width: 100%;
+            max-width: 440px;
+            padding: 22px;
+            display: none;
+            flex-direction: column;
+            gap: 14px;
+            box-shadow: 0 20px 40px rgba(31, 26, 23, 0.25);
+        }
+        .confirm-modal.active {
+            display: flex;
         }
     </style>
 </head>
 <body>
 
     <!-- 初期セットアップ用オーバーレイ -->
+    <div id="setupOverlay" class="hidden">
+        <div class="setup-card">
+            <h2><i class="fa-solid fa-wand-magic-sparkles" style="color: var(--accent);"></i> 初期セットアップ</h2>
+            <p>
+                自動ダウンロードに失敗しました。必要なフォントファイル（.ttf / .ttc）と台紙PDF（.pdf）を下の枠にドラッグ＆ドロップ（またはタップして選択）してください。
+            </p>
+            <div class="file-drop-zone" id="dropZone">
+                <i class="fa-solid fa-cloud-arrow-up"></i>
+                <div style="font-weight: 700; font-size: 16px; color: var(--text-primary);">ファイルを選択 または ドロップ</div>
+                <div style="font-size: 12px; color: var(--text-secondary); margin-top: 6px;">hgs_gyoshotai.ttf / 奉納ビラ0602.pdf 等</div>
+                <input type="file" id="fileInput" multiple accept=".ttf,.ttc,.pdf" style="display: none;">
+            </div>
+            <div class="file-list">
+                <div class="file-item" id="status-font"><i class="fa-regular fa-circle pending"></i> フォントファイル (hgs_gyoshotai.ttf)</div>
+                <div class="file-item" id="status-pdf-10000"><i class="fa-regular fa-circle pending"></i> 萬圓用 台紙PDF</div>
+                <div class="file-item" id="status-pdf-1000"><i class="fa-regular fa-circle pending"></i> 阡圓用 台紙PDF</div>
+                <div class="file-item" id="status-pdf-free"><i class="fa-regular fa-circle pending"></i> フリー用 台紙PDF</div>
+            </div>
+            <button type="button" id="btnCompleteSetup" class="btn btn-success">
+                <i class="fa-solid fa-check"></i> 保存して開始する
+            </button>
+        </div>
+    </div>
+
     <div class="container">
         
         <!-- ヘッダー -->
         <header>
             <h1><i class="fa-solid fa-file-pdf"></i> 奉納ビラ 印刷＆名簿管理</h1>
-            <div style="text-align: center; margin-bottom: 4px;">
-                <a href="letter.html" class="btn btn-secondary" style="text-decoration: none; display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; font-size: 13px;">
+            <div style="display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap;">
+                <a href="letter.html" class="btn btn-secondary" style="text-decoration: none; display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; font-size: 13px;">
                     <i class="fa-solid fa-envelope-open-text"></i> 案内状・御礼状 作成
                 </a>
-                <a href="letter.html?filter=today" class="btn btn-secondary" id="btnLetterToday" style="text-decoration: none; display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; font-size: 13px;">
+                <a href="letter.html?filter=today" class="btn btn-secondary" id="btnLetterToday" style="text-decoration: none; display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; font-size: 13px;">
                     <i class="fa-solid fa-envelope"></i> 今日の分に御礼状
                 </a>
+                <button type="button" id="btnOpenSettingsModal" class="btn btn-secondary" onclick="openSettingsModal()" style="display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; font-size: 13px;">
+                    <i class="fa-solid fa-gear"></i> 設定・管理
+                </button>
             </div>
-            <div id="loadingStatus" class="status">
-                <i class="fa-solid fa-circle-notch"></i>
-                <span id="statusText">フォント読み込み中...</span>
-            </div>
-            <div id="syncStatusBar" style="display:flex; justify-content:center; align-items:center; gap:10px; font-size:12px; color:#64748b; margin-top:4px; flex-wrap:wrap;">
-                <span id="syncLastAt" title="">最終同期: --</span>
-                <span id="syncPendingCount" style="display:none;"></span>
+            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                <div id="loadingStatus" class="status">
+                    <i class="fa-solid fa-circle-notch"></i>
+                    <span id="statusText">フォント読み込み中...</span>
+                </div>
+                <div id="syncStatusBar" style="display:flex; justify-content:center; align-items:center; gap:10px; font-size:12px; color:var(--text-secondary); flex-wrap:wrap;">
+                    <span id="syncLastAt" title="">最終同期: --</span>
+                    <span id="syncPendingCount" style="display:none;"></span>
+                </div>
             </div>
         </header>
 
@@ -1303,6 +1472,25 @@
             <div class="card">
                 <div class="card-title">
                     <span><i class="fa-solid fa-pen-to-square"></i> 差し込み情報入力</span>
+                </div>
+
+                <!-- 編集モード明示バナー -->
+                <div id="editModeBanner" class="edit-mode-banner">
+                    <div style="display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px;">
+                        <i class="fa-solid fa-pen-to-square" style="color: var(--warning);"></i>
+                        <span id="editModeLabel">名簿レコードを編集中</span>
+                    </div>
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                        <button type="button" class="btn btn-primary" onclick="saveRecord()" style="padding: 8px 12px; font-size: 13px; flex: 1;">
+                            <i class="fa-solid fa-floppy-disk"></i> 変更を保存
+                        </button>
+                        <button type="button" class="btn btn-success" onclick="printPDF()" style="padding: 8px 12px; font-size: 13px; flex: 1;">
+                            <i class="fa-solid fa-print"></i> 更新して印刷
+                        </button>
+                        <button type="button" class="btn btn-secondary" onclick="cancelEditMode()" style="padding: 8px 12px; font-size: 13px;">
+                            <i class="fa-solid fa-xmark"></i> 編集キャンセル
+                        </button>
+                    </div>
                 </div>
 
                 <div class="form-group">
@@ -1347,7 +1535,7 @@
                     <div>
                         <label for="addressInput">住所</label>
                         <input type="text" id="addressInput" class="form-control" placeholder="住所（任意）" oninput="handleAddressInput()">
-                        <div id="zipNotice" style="font-size: 11px; color: #0284c7; font-weight: bold; margin-top: 4px; display: none;">〒を自動付加しました</div>
+                        <div id="zipNotice" style="font-size: 11px; color: var(--accent); font-weight: bold; margin-top: 4px; display: none;">〒を自動付加しました</div>
                     </div>
                 </div>
 
@@ -1390,7 +1578,7 @@
                         <option value="八">八</option>
                         <option value="九">九</option>
                     </select>
-                    <div id="amountEcho" style="font-size: 14px; font-weight: 600; margin: 8px 2px 0; min-height: 18px; color:#0369a1;"></div>
+                    <div id="amountEcho" style="font-size: 14px; font-weight: 600; margin: 8px 2px 0; min-height: 18px; color: var(--accent);"></div>
                 </div>
 
                 <div class="form-group" style="margin-bottom: 16px; margin-top: -4px;">
@@ -1400,15 +1588,21 @@
                     </label>
                 </div>
                 
-                <!-- 主ボタン再編 (A項目) -->
+                <!-- 主ボタン再編 (v86 和モダン統一) -->
                 <div class="btn-group" style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px;">
-                    <button type="button" id="btnPrint" class="btn btn-primary" onclick="printPDF()" style="flex: 1.8; padding: 14px 8px; font-size: 15px; font-weight: bold; background: #b91c1c; color: #fff; border: none; box-shadow: 0 4px 12px rgba(185, 28, 28, 0.3); border-radius: 10px; cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 6px;">
+                    <button type="button" id="btnPrint" class="btn btn-primary" onclick="printPDF()" style="flex: 1.8; min-width: 150px; padding: 14px 10px; font-size: 15px; font-weight: bold; background: var(--accent); color: #fff; border: none; box-shadow: 0 4px 12px rgba(124, 29, 42, 0.28); border-radius: 10px; cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 6px;">
                         <i class="fa-solid fa-print"></i> 印刷 / PDF保存
                     </button>
-                    <button type="button" class="btn btn-secondary" onclick="printReceiptSingle()" style="flex: 1.3; padding: 14px 8px; font-size: 14px; font-weight: 600; background: #ffffff; color: #0284c7; border: 1px solid #0284c7; border-radius: 10px; cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 6px;">
+                    <button type="button" id="btnRegister" class="btn btn-secondary" onclick="saveRecord()" style="flex: 1.2; min-width: 120px; padding: 14px 10px; font-size: 14px; font-weight: 600; background: #fffdf9; color: var(--text-primary); border: 1px solid var(--border-soft); border-radius: 10px; cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 6px;">
+                        <i class="fa-solid fa-user-plus"></i> 名簿のみ登録
+                    </button>
+                    <button type="button" id="btnCancelEdit" class="btn btn-secondary" onclick="cancelEditMode()" style="display: none; flex: 1; min-width: 120px; padding: 14px 10px; font-size: 14px; font-weight: 600; background: #fff7ed; color: #9a3412; border: 1px solid #fdba74; border-radius: 10px; cursor: pointer; white-space: nowrap; align-items: center; justify-content: center; gap: 6px;">
+                        <i class="fa-solid fa-xmark"></i> 編集キャンセル
+                    </button>
+                    <button type="button" class="btn btn-secondary" onclick="printReceiptSingle()" style="flex: 1.2; min-width: 120px; padding: 14px 10px; font-size: 14px; font-weight: 600; background: #fffdf9; color: var(--accent); border: 1px solid var(--accent); border-radius: 10px; cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 6px;">
                         <i class="fa-solid fa-receipt"></i> 領収書を印刷
                     </button>
-                    <button type="button" class="btn btn-secondary" onclick="clearFormNonDestructive()" style="flex: 0.9; padding: 14px 8px; font-size: 14px; color: #64748b; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 6px;">
+                    <button type="button" class="btn btn-secondary" onclick="clearFormNonDestructive()" style="flex: 0.8; min-width: 90px; padding: 14px 10px; font-size: 14px; color: var(--text-secondary); background: #f2ece2; border: 1px solid var(--border-soft); border-radius: 10px; cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 6px;">
                         <i class="fa-solid fa-eraser"></i> クリア
                     </button>
                 </div>
@@ -1562,144 +1756,23 @@
                     </div>
                 </div>
 
-                <!-- スプレッドシート連携 (GAS) 設定アコーディオン -->
-                <div class="accordion" id="gasAccordion" style="margin-top: 10px;">
-                    <div class="accordion-header" onclick="toggleGasAccordion()">
-                        <span><i class="fa-solid fa-share-nodes"></i> スプレッドシート (GAS) 連携設定</span>
-                        <i class="fa-solid fa-chevron-down" id="gasAccordionArrow"></i>
-                    </div>
-                    <div class="accordion-content">
-                        <div class="form-group" style="margin-bottom: 12px;">
-                            <label for="gasUrlInput">GAS ウェブアプリの URL</label>
-                            <input type="text" id="gasUrlInput" class="form-control" placeholder="https://script.google.com/macros/s/.../exec" oninput="saveGasUrl()" autocomplete="off">
-                        </div>
-                        <div class="form-group" style="margin-bottom: 12px;">
-                            <label for="gasTokenInput">共有トークン（GASのアクセス制限用）</label>
-                            <div style="display:flex; gap:6px;">
-                                <input type="password" id="gasTokenInput" class="form-control" placeholder="未設定（GAS側も未設定なら不要）" oninput="saveGasToken()" onchange="commitGasToken()" autocomplete="off">
-                                <button type="button" id="btnToggleGasToken" onclick="toggleGasTokenVisibility()" title="表示/非表示" style="font-size: 14px; padding: 10px 14px; background: #fff; border: 1px solid #cbd5e1; color: #334155; border-radius: 8px; cursor: pointer; font-weight: 600;"><i class="fa-solid fa-eye"></i></button>
-                                <button type="button" id="btnGenGasToken" onclick="generateGasToken()" title="ランダム生成" style="font-size: 14px; padding: 10px 14px; background: #fff; border: 1px solid #cbd5e1; color: #334155; border-radius: 8px; cursor: pointer; font-weight: 600;"><i class="fa-solid fa-dice"></i></button>
-                            </div>
-                            <small style="color:#64748b; font-size:11px;">スプレッドシートへの書き込みを、このトークンを知る端末だけに制限します。GAS側のスクリプトプロパティ SHARED_TOKEN と同じ値を入れてください。</small>
-                        </div>
-                        <div style="display: flex; gap: 10px; margin-top: 6px; flex-wrap: wrap;">
-                            <button type="button" class="btn btn-primary" id="btnCopyGAS" onclick="copyGasCodeToClipboard()" style="flex: 100%; font-size: 14px; padding: 10px 14px; background: #4f46e5; color: #fff; border: none; border-radius: 8px; cursor: pointer; font-weight: 600; text-align: center;">
-                                <i class="fa-solid fa-copy"></i> 📋 配布用 GASコードをコピー
-                            </button>
-                            <button type="button" class="btn btn-primary" id="btnSyncGAS" onclick="syncFromGAS()" style="flex: 1.3; font-size: 14px; padding: 10px 14px; background: var(--accent); color: #fff; border: none; border-radius: 8px; cursor: pointer; font-weight: 600;">
-                                <i class="fa-solid fa-rotate"></i> サジェスト同期
-                            </button>
-                            <button type="button" class="btn btn-primary" id="btnRestoreGAS" onclick="restoreFromGAS()" style="flex: 1.3; font-size: 14px; padding: 10px 14px; background: var(--warning); color: #fff; border: none; border-radius: 8px; cursor: pointer; font-weight: 600;">
-                                <i class="fa-solid fa-cloud-arrow-down"></i> 名簿フル復元
-                            </button>
-                            <button type="button" class="btn btn-secondary" onclick="forceClearAppCache()" style="flex: 1; font-size: 14px; padding: 10px 14px; background: #fff5f5; border: 1px solid #fca5a5; color: #b91c1c; border-radius: 8px; cursor: pointer; font-weight: 600;">
-                                <i class="fa-solid fa-trash-can"></i> キャッシュ消去
-                            </button>
-                            <a href="https://docs.google.com/spreadsheets/d/1C2b6pVrPqrU9c9cl2pA5gqe1_8jPv8NhuX3kXSnRxm0/edit" target="_blank" rel="noopener noreferrer" style="flex: 100%; text-align: center; text-decoration: none; font-size: 14px; padding: 10px 14px; background: var(--success); color: #fff; border: none; border-radius: 8px; font-weight: 600; display: inline-block; margin-top: 4px;">
-                                <i class="fa-solid fa-file-excel"></i> スプレッドシートを開く
-                            </a>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- 基本用紙サイズ・印刷設定アコーディオン -->
-                <div class="accordion" id="paperConfigAccordion" style="margin-top: 10px;">
-                    <div class="accordion-header" onclick="this.parentElement.classList.toggle('open')">
-                        <span><i class="fa-solid fa-ruler-combined"></i> 基本用紙サイズ・プリセット設定</span>
-                        <i class="fa-solid fa-chevron-down"></i>
-                    </div>
-                    <div class="accordion-content">
-                        <div class="form-group">
-                            <label for="paperPresetSelect">初期用紙サイズを選択</label>
-                            <select id="paperPresetSelect" class="form-control" onchange="onPaperPresetChange(this.value)">
-                                <option value="tanzaku">📏 長尺短冊 (105mm × 390mm) [標準]</option>
-                                <option value="a4">📄 A4 用紙 (210mm × 297mm)</option>
-                                <option value="b5">📄 B5 用紙 (182mm × 257mm)</option>
-                                <option value="custom">✏️ カスタム指定 (ミリ単位)</option>
-                            </select>
-                        </div>
-                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;" id="customPaperDimensions">
-                            <div>
-                                <label for="paperWidthInput">幅 (mm)</label>
-                                <input type="number" id="paperWidthInput" class="form-control" value="105" oninput="saveCustomPaperSize()">
-                            </div>
-                            <div>
-                                <label for="paperHeightInput">高さ (mm)</label>
-                                <input type="number" id="paperHeightInput" class="form-control" value="390" oninput="saveCustomPaperSize()">
-                            </div>
-                        </div>
-                        <div class="form-group" style="margin-top: 14px; border-top: 1px dashed #cbd5e1; padding-top: 12px;">
-                            <label for="receiptPaperPresetSelect" style="font-weight: bold; color: #0284c7;">
-                                <i class="fa-solid fa-receipt"></i> 領収書 用紙サイズを選択
-                            </label>
-                            <select id="receiptPaperPresetSelect" class="form-control" onchange="onReceiptPaperPresetChange(this.value)">
-                                <option value="a5_landscape" selected>📄 A5 横 (210mm × 148mm) [標準]</option>
-                                <option value="a6_landscape">📄 A6 横 (148mm × 105mm)</option>
-                                <option value="a4_portrait">📄 A4 縦 (210mm × 297mm)</option>
-                                <option value="custom">✏️ カスタム指定 (ミリ単位)</option>
-                            </select>
-                        </div>
-                        <div style="display: none; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px;" id="receiptCustomPaperDimensions">
-                            <div>
-                                <label for="receiptPaperWidthInput">領収書 幅 (mm)</label>
-                                <input type="number" id="receiptPaperWidthInput" class="form-control" value="210" oninput="saveReceiptCustomPaperSize()">
-                            </div>
-                            <div>
-                                <label for="receiptPaperHeightInput">領収書 高さ (mm)</label>
-                                <input type="number" id="receiptPaperHeightInput" class="form-control" value="148" oninput="saveReceiptCustomPaperSize()">
-                            </div>
-                        </div>
-
-                        <div class="form-group" style="margin-top: 12px; border-top: 1px dashed #cbd5e1; padding-top: 12px;">
-                            <label for="receiptIssuerInput">領収書（受領証）の発行者名</label>
-                            <input type="text" id="receiptIssuerInput" class="form-control" placeholder="例: 〇〇神社 奉納事業実行委員会" oninput="saveReceiptIssuer(this.value)">
-                        </div>
-                        <div class="form-group" style="margin-top: 8px;">
-                            <label for="receiptIssuerAddressInput">領収書（受領証）の発行者住所</label>
-                            <input type="text" id="receiptIssuerAddressInput" class="form-control" placeholder="〒・住所（領収書に印字されます。空欄なら非表示）" oninput="handleReceiptIssuerAddressInput(this.value)">
-                        </div>
-                    </div>
-                </div>
-
-                <!-- データ管理・バックアップ設定アコーディオン -->
-                <div class="accordion" id="backupAccordion" style="margin-top: 10px;">
-                    <div class="accordion-header" onclick="this.parentElement.classList.toggle('open')">
-                        <span><i class="fa-solid fa-database"></i> データ管理・CSVインポート・共有</span>
-                        <i class="fa-solid fa-chevron-down"></i>
-                    </div>
-                    <div class="accordion-content">
-                        <p id="storageStatus" style="font-size: 12px; font-weight: bold; color: var(--text-secondary); margin-bottom: 12px;">
-                            永続ストレージ: 確認中...
-                        </p>
-                        <div style="display: flex; gap: 10px; margin-top: 6px; flex-wrap: wrap;">
-                            <button type="button" class="btn btn-primary" onclick="exportBackupData()" style="flex: 1; font-size: 14px; padding: 10px 14px; background: var(--success); color: #fff; border: none; border-radius: 8px; cursor: pointer;">
-                                <i class="fa-solid fa-download"></i> 全データ書き出し
-                            </button>
-                            <button type="button" class="btn btn-secondary" onclick="document.getElementById('importBackupFile').click()" style="flex: 1; font-size: 14px; padding: 10px 14px; background: #fff; border: 1px solid #cbd5e1; color: var(--text-primary); border-radius: 8px; cursor: pointer;">
-                                <i class="fa-solid fa-upload"></i> 読み込み
-                            </button>
-                            <input type="file" id="importBackupFile" accept=".json" style="display: none;" onchange="importBackupData(event)">
-                        </div>
-                    </div>
-                </div>
-
             </div>
 
         </div>
 
         <!-- 右パネル: リアルタイムプレビュー＆印刷 -->
         <div class="right-panel" id="section-preview">
-            <div class="card" style="height: 100%; display: flex; flex-direction: column;">
+            <div class="card" style="display: flex; flex-direction: column; max-height: calc(100vh - 88px);">
                 <!-- 見出し短縮 ＆ 重複印刷ボタン削除 (G/A項目) -->
                 <div class="card-title" style="margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
                     <div style="display: flex; align-items: center; gap: 8px;">
                         <span><i class="fa-solid fa-eye"></i> PDFプレビュー</span>
                         <!-- ズームモード切替トグル -->
-                        <div style="display: inline-flex; align-items: center; gap: 2px; background: #f1f5f9; padding: 2px; border-radius: 8px; border: 1px solid #cbd5e1;">
-                            <button type="button" id="btnPreviewFit" onclick="setPreviewZoom('fit')" style="padding: 2px 8px; font-size: 11px; font-weight: bold; background: #4f46e5; color: white; border: none; border-radius: 6px; cursor: pointer;">全体</button>
-                            <button type="button" id="btnPreviewZoom100" onclick="setPreviewZoom('100')" style="padding: 2px 8px; font-size: 11px; font-weight: bold; background: transparent; color: #475569; border: none; border-radius: 6px; cursor: pointer;">100% (拡大)</button>
-                            <button type="button" id="btnPreviewZoomName" onclick="setPreviewZoom('field:name')" style="padding: 2px 8px; font-size: 11px; font-weight: bold; background: transparent; color: #475569; border: none; border-radius: 6px; cursor: pointer;">氏名</button>
-                            <button type="button" id="btnPreviewZoomAmount" onclick="setPreviewZoom('field:amount')" style="padding: 2px 8px; font-size: 11px; font-weight: bold; background: transparent; color: #475569; border: none; border-radius: 6px; cursor: pointer;">金額</button>
+                        <div style="display: inline-flex; align-items: center; gap: 2px; background: #f2ece2; padding: 2px; border-radius: 8px; border: 1px solid var(--border-soft);">
+                            <button type="button" id="btnPreviewFit" onclick="setPreviewZoom('fit')" style="padding: 2px 8px; font-size: 11px; font-weight: bold; background: #7c1d2a; color: white; border: none; border-radius: 6px; cursor: pointer;">全体</button>
+                            <button type="button" id="btnPreviewZoom100" onclick="setPreviewZoom('100')" style="padding: 2px 8px; font-size: 11px; font-weight: bold; background: transparent; color: #6b5e55; border: none; border-radius: 6px; cursor: pointer;">100% (拡大)</button>
+                            <button type="button" id="btnPreviewZoomName" onclick="setPreviewZoom('field:name')" style="padding: 2px 8px; font-size: 11px; font-weight: bold; background: transparent; color: #6b5e55; border: none; border-radius: 6px; cursor: pointer;">氏名</button>
+                            <button type="button" id="btnPreviewZoomAmount" onclick="setPreviewZoom('field:amount')" style="padding: 2px 8px; font-size: 11px; font-weight: bold; background: transparent; color: #6b5e55; border: none; border-radius: 6px; cursor: pointer;">金額</button>
                         </div>
                     </div>
                     <div>
@@ -1710,30 +1783,23 @@
                 </div>
 
                 <!-- プレビュービューポート (max-height: 75vh で全体すっぽり収まる) -->
-                <div id="previewViewport" class="preview-container" style="position: relative; max-height: 75vh; min-height: 350px; overflow: auto; display: flex; justify-content: center; align-items: flex-start; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; box-sizing: border-box;">
+                <div id="previewViewport" class="preview-container" style="position: relative; max-height: 75vh; min-height: 350px; overflow: auto; display: flex; justify-content: center; align-items: flex-start; background: #f2ece2; border: 1px solid var(--border-soft); border-radius: 12px; padding: 12px; box-sizing: border-box;">
                     <div class="preview-overlay" id="previewOverlay" style="display: none;">
                         <div class="spinner"></div>
-                        <div style="margin-top: 10px; font-size: 13px; color: #475569; font-weight: bold;">PDF生成中...</div>
+                        <div style="margin-top: 10px; font-size: 13px; color: var(--text-secondary); font-weight: bold;">PDF生成中...</div>
                     </div>
-                    <canvas id="pdfCanvas" style="display: none; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.1); margin: auto; transition: width 0.2s ease, height 0.2s ease;"></canvas>
+                    <canvas id="pdfCanvas" style="display: none; box-shadow: 0 10px 25px -5px rgba(31, 26, 23, 0.14); margin: auto; transition: width 0.2s ease, height 0.2s ease;"></canvas>
                     <div id="previewPlaceholder" class="preview-placeholder">
                         <i class="fa-regular fa-file-pdf"></i>
                         <p>氏名を入力すると、ここにリアルタイムで<br>合成されたPDFプレビューが表示されます。</p>
-                    </div>
-                </div>
-
-
-                        <button type="button" class="btn btn-secondary" onclick="resetPaperSize()" style="width: 100%;">
-                            <i class="fa-solid fa-rotate-left"></i> 用紙サイズをデフォルトに戻す
-                        </button>
                     </div>
                 </div>
             </div>
         </div>
 
         <!-- 集計ダッシュボード -->
-        <div class="card db-card" style="margin-bottom: 24px; background: linear-gradient(to right bottom, #ffffff, #f8fafc); border: 1px solid #e2e8f0; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);">
-            <div class="db-header" style="border-bottom: 1px solid #e2e8f0; padding-bottom: 12px; margin-bottom: 16px;">
+        <div class="card db-card" id="section-stats" style="margin-bottom: 24px; background: linear-gradient(to right bottom, #fffdf9, #f7f4ee); border: 1px solid var(--border-soft); box-shadow: 0 4px 12px rgba(31, 26, 23, 0.05);">
+            <div class="db-header" style="border-bottom: 1px solid var(--border-soft); padding-bottom: 12px; margin-bottom: 16px;">
                 <div class="card-title" style="margin-bottom: 0;">
                     <span><i class="fa-solid fa-chart-pie"></i> 印刷・奉納集計（この端末の履歴）</span>
                 </div>
@@ -1741,48 +1807,49 @@
 
             <!-- 集計期間切替 -->
             <div id="statsPeriodBar" style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
-                <button type="button" class="stats-period-btn" id="statsPeriodToday"  onclick="setStatsPeriod('today')">今日</button>
-                <button type="button" class="stats-period-btn" id="statsPeriodMonth"  onclick="setStatsPeriod('month')">今月</button>
-                <button type="button" class="stats-period-btn" id="statsPeriodYear"   onclick="setStatsPeriod('year')">今年</button>
-                <button type="button" class="stats-period-btn" id="statsPeriodAll"    onclick="setStatsPeriod('all')">全期間</button>
-                <button type="button" class="stats-period-btn" id="statsPeriodCustom" onclick="setStatsPeriod('custom')">期間指定</button>
+                <button type="button" class="stats-period-btn" id="statsPeriodToday"    data-period="today"     onclick="setStatsPeriod('today')">今日</button>
+                <button type="button" class="stats-period-btn" id="statsPeriodMonth"    data-period="month"     onclick="setStatsPeriod('month')">今月</button>
+                <button type="button" class="stats-period-btn active" id="statsPeriodYear" data-period="year"   onclick="setStatsPeriod('year')">今年</button>
+                <button type="button" class="stats-period-btn" id="statsPeriodLastYear" data-period="last_year" onclick="setStatsPeriod('last_year')">昨年</button>
+                <button type="button" class="stats-period-btn" id="statsPeriodAll"      data-period="all"       onclick="setStatsPeriod('all')">全期間</button>
+                <button type="button" class="stats-period-btn" id="statsPeriodCustom"   data-period="custom"    onclick="setStatsPeriod('custom')">期間指定</button>
             </div>
             <div id="statsCustomRange" style="display:none; gap:8px; align-items:center; margin-bottom:10px;">
                 <input type="date" id="statsDateFrom" onchange="applyStatsCustomRange()">
                 <span>〜</span>
                 <input type="date" id="statsDateTo" onchange="applyStatsCustomRange()">
             </div>
-            <div id="statsPeriodCaption" style="font-size: 12px; color: #64748b; margin-bottom: 8px;"></div>
+            <div id="statsPeriodCaption" style="font-size: 12px; color: var(--text-secondary); margin-bottom: 8px;"></div>
 
             <div style="display: flex; flex-wrap: wrap; gap: 16px;">
                 <!-- 総合計エリア -->
-                <div style="flex: 1; min-width: 200px; background: white; padding: 16px; border-radius: 12px; border: 1px solid #cbd5e1; display: flex; flex-direction: column; align-items: center; justify-content: center;">
-                    <div style="font-size: 14px; color: #64748b; margin-bottom: 4px; font-weight: bold;">奉納金 合計</div>
-                    <div style="font-size: 26px; font-weight: 900; color: #b91c1c; text-align: center;">
-                        <span id="statTotalMoney">0</span> <span style="font-size: 15px; font-weight: normal; color: #475569;">円</span>
-                        <span id="statEmptyMoneyWrap" style="font-size: 15px; font-weight: 600; color: #64748b; margin-left: 4px; display: inline-block;">（[空] <span id="statEmptyMoney">0</span> 円）</span>
+                <div style="flex: 1; min-width: 200px; background: #fffdf9; padding: 16px; border-radius: 12px; border: 1px solid var(--border-soft); display: flex; flex-direction: column; align-items: center; justify-content: center;">
+                    <div style="font-size: 14px; color: var(--text-secondary); margin-bottom: 4px; font-weight: bold;">奉納金 合計</div>
+                    <div style="font-size: 26px; font-weight: 900; color: var(--accent); text-align: center;">
+                        <span id="statTotalMoney">0</span> <span style="font-size: 15px; font-weight: normal; color: var(--text-secondary);">円</span>
+                        <span id="statEmptyMoneyWrap" style="font-size: 15px; font-weight: 600; color: var(--text-secondary); margin-left: 4px; display: inline-block;">（[空] <span id="statEmptyMoney">0</span> 円）</span>
                     </div>
                 </div>
                 <!-- 奉納件数エリア -->
-                <div style="flex: 1; min-width: 200px; background: white; padding: 16px; border-radius: 12px; border: 1px solid #cbd5e1; display: flex; flex-direction: column; align-items: center; justify-content: center;">
-                    <div style="font-size: 14px; color: #64748b; margin-bottom: 4px; font-weight: bold;">全 奉納件数</div>
-                    <div style="font-size: 28px; font-weight: 900; color: #0f172a;">
-                        <span id="statCountTotal">0</span> <span style="font-size: 16px; font-weight: normal; color: #475569;">件</span>
+                <div style="flex: 1; min-width: 200px; background: #fffdf9; padding: 16px; border-radius: 12px; border: 1px solid var(--border-soft); display: flex; flex-direction: column; align-items: center; justify-content: center;">
+                    <div style="font-size: 14px; color: var(--text-secondary); margin-bottom: 4px; font-weight: bold;">全 奉納件数</div>
+                    <div style="font-size: 28px; font-weight: 900; color: var(--text-primary);">
+                        <span id="statCountTotal">0</span> <span style="font-size: 16px; font-weight: normal; color: var(--text-secondary);">件</span>
                     </div>
-                    <div style="font-size: 12px; color: #64748b; margin-top: 4px;">
+                    <div style="font-size: 12px; color: var(--text-secondary); margin-top: 4px;">
                         (金銭: <span id="statMoneyCount">0</span>件 / 物品: <span id="statItemCount">0</span>件)
                     </div>
                 </div>
             </div>
 
             <!-- 前年同期比較（全期間表示のときは比較対象が無いため非表示） -->
-            <div id="statsCompareWrap" style="display:none; margin-top: 10px; font-size: 12px; color: #475569; flex-wrap: wrap; gap: 16px;">
+            <div id="statsCompareWrap" style="display:none; margin-top: 10px; font-size: 12px; color: var(--text-secondary); flex-wrap: wrap; gap: 16px;">
                 <div>前年同期 奉納金合計: <span id="statTotalMoneyPrev">0</span> 円 <span id="statTotalMoneyDelta" style="font-weight: 700;"></span></div>
                 <div>前年同期 件数: <span id="statCountTotalPrev">0</span> 件 <span id="statCountTotalDelta" style="font-weight: 700;"></span></div>
             </div>
         </div>
 
-        <!-- データベース（名簿一覧）カード (v55 6列・recordsTbody統一) -->
+        <!-- データベース（名簿一覧）カード (v86 年度フィルタ・御礼状連携対応) -->
         <div class="card db-card" id="section-db">
             <div class="db-header" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 12px;">
                 <div class="card-title" style="margin-bottom: 0; white-space: nowrap;">
@@ -1790,13 +1857,24 @@
                 </div>
                 <div style="display: flex; gap: 10px; align-items: center; justify-content: flex-end; flex-wrap: wrap; flex: 1;">
                     <div style="position: relative; flex: 1; min-width: 200px; max-width: 320px;">
-                        <input type="text" id="dbSearchInput" class="form-control" placeholder="氏名・住所・金額・袋番号で検索..." oninput="handleDbSearchInput()" style="padding-right: 36px; height: 38px; border-radius: 8px;">
+                        <input type="text" id="dbSearchInput" class="form-control" placeholder="氏名・読み・住所・金額・袋番号で検索..." oninput="handleDbSearchInput()" style="padding-right: 36px; height: 38px; border-radius: 8px;">
                         <i class="fa-solid fa-magnifying-glass" style="position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: #94a3b8; pointer-events: none;"></i>
                     </div>
-                    <button class="btn btn-secondary" onclick="exportCSV()" style="padding: 9px 14px; font-size: 13px; height: 38px; border-radius: 8px; font-weight: 600;">
+                    <button type="button" class="btn btn-secondary" onclick="openCsvImportModal()" style="padding: 9px 14px; font-size: 13px; height: 38px; border-radius: 8px; font-weight: 600;">
+                        <i class="fa-solid fa-file-import"></i> CSV取込
+                    </button>
+                    <button type="button" class="btn btn-secondary" onclick="exportCSV()" style="padding: 9px 14px; font-size: 13px; height: 38px; border-radius: 8px; font-weight: 600;">
                         <i class="fa-solid fa-file-csv"></i> 全件CSV
                     </button>
                 </div>
+            </div>
+
+            <!-- 年度フィルタバー（デフォルト: 今年） -->
+            <div id="dbYearFilterBar" style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px;">
+                <span style="font-size: 12px; font-weight: 600; color: var(--text-secondary); margin-right: 4px;"><i class="fa-regular fa-calendar"></i> 表示年度:</span>
+                <button type="button" class="chip active" data-year="this_year" onclick="setDbYearFilter('this_year')">今年</button>
+                <button type="button" class="chip" data-year="last_year" onclick="setDbYearFilter('last_year')">昨年</button>
+                <button type="button" class="chip" data-year="all" onclick="setDbYearFilter('all')">全期間</button>
             </div>
 
             <!-- 一括操作バー（チェックボックスが1件以上選択されているときのみ表示） -->
@@ -1804,6 +1882,9 @@
                 <span id="batchCount" style="font-size:13px; font-weight:600;">0件選択中</span>
                 <button type="button" id="btnBatchPrint" onclick="batchPrint()" class="btn btn-secondary" style="padding: 6px 12px; font-size: 12px; border-radius: 6px; font-weight: 600;">
                     <i class="fa-solid fa-print"></i> 選択分を一括印刷
+                </button>
+                <button type="button" id="btnBatchLetter" onclick="batchCreateLetter()" class="btn btn-secondary" style="padding: 6px 12px; font-size: 12px; border-radius: 6px; font-weight: 600; color: var(--accent); border-color: var(--accent);">
+                    <i class="fa-solid fa-envelope-open-text"></i> 選択した人に御礼状を作成
                 </button>
                 <button type="button" id="btnBatchExport" onclick="batchExportCSV()" class="btn btn-secondary" style="padding: 6px 12px; font-size: 12px; border-radius: 6px; font-weight: 600;">
                     <i class="fa-solid fa-file-csv"></i> 選択分CSV
@@ -1819,8 +1900,8 @@
                     <span id="batchProgressLabel" style="font-size:13px; font-weight:600;">0 / 0 件</span>
                     <button type="button" id="btnBatchAbort" onclick="abortBatchPrint()" class="btn btn-secondary" style="padding: 4px 12px; font-size: 12px; border-radius: 6px; font-weight: 600;">中断</button>
                 </div>
-                <div id="batchProgressTrack" style="height:8px; background:#e2e8f0; border-radius:4px; overflow:hidden;">
-                    <div id="batchProgressBar" style="height:100%; width:0%; background:#4f46e5; transition:width .15s;"></div>
+                <div id="batchProgressTrack" style="height:8px; background:#e8dfd2; border-radius:4px; overflow:hidden;">
+                    <div id="batchProgressBar" style="height:100%; width:0%; background:#7c1d2a; transition:width .15s;"></div>
                 </div>
             </div>
 
@@ -1835,17 +1916,17 @@
                 <button type="button" class="chip" data-chip="empty" onclick="setFilterChip('empty')">[空]</button>
             </div>
 
-            <div class="table-responsive" style="max-height: 520px; overflow-y: auto; border: 1px solid #e2e8f0; border-radius: 8px;">
+            <div class="table-responsive" style="max-height: 520px; overflow-y: auto; border: 1px solid var(--border-soft); border-radius: 8px;">
                 <table style="width: 100%; border-collapse: separate; border-spacing: 0;">
-                    <thead style="position: sticky; top: 0; background: #f8fafc; z-index: 10; box-shadow: 0 1px 2px rgba(0,0,0,0.05);">
+                    <thead style="position: sticky; top: 0; background: #f2ece2; z-index: 10; box-shadow: 0 1px 2px rgba(31,26,23,0.06);">
                         <tr>
-                            <th style="width:36px; padding: 12px 6px; border-bottom: 2px solid #cbd5e1;"><input type="checkbox" id="selectAllCheckbox" onchange="toggleSelectAll(this.checked)"></th>
-                            <th onclick="toggleSort('date')" style="cursor: pointer; white-space: nowrap; padding: 12px 10px; border-bottom: 2px solid #cbd5e1;">日時 <span id="sort-icon-date" style="color: #b91c1c;">▼</span></th>
-                            <th onclick="toggleSort('bag')" style="cursor: pointer; white-space: nowrap; padding: 12px 10px; border-bottom: 2px solid #cbd5e1;">袋番号 <span id="sort-icon-bag"></span></th>
-                            <th onclick="toggleSort('name')" style="cursor: pointer; white-space: nowrap; padding: 12px 10px; border-bottom: 2px solid #cbd5e1;">奉納者氏名 <span id="sort-icon-name"></span></th>
-                            <th style="white-space: nowrap; padding: 12px 10px; border-bottom: 2px solid #cbd5e1;">住所</th>
-                            <th onclick="toggleSort('amount')" style="cursor: pointer; white-space: nowrap; padding: 12px 10px; border-bottom: 2px solid #cbd5e1;">金額 / 物品名 <span id="sort-icon-amount"></span></th>
-                            <th style="text-align: center; white-space: nowrap; padding: 12px 10px; border-bottom: 2px solid #cbd5e1; position: sticky; right: 0; background: #f8fafc; z-index: 11;">操作</th>
+                            <th style="width:36px; padding: 12px 6px; border-bottom: 2px solid var(--border-soft);"><input type="checkbox" id="selectAllCheckbox" onchange="toggleSelectAll(this.checked)"></th>
+                            <th onclick="toggleSort('date')" style="cursor: pointer; white-space: nowrap; padding: 12px 10px; border-bottom: 2px solid var(--border-soft);">日時 <span id="sort-icon-date" style="color: var(--accent);">▼</span></th>
+                            <th onclick="toggleSort('bag')" style="cursor: pointer; white-space: nowrap; padding: 12px 10px; border-bottom: 2px solid var(--border-soft);">袋番号 <span id="sort-icon-bag"></span></th>
+                            <th onclick="toggleSort('name')" style="cursor: pointer; white-space: nowrap; padding: 12px 10px; border-bottom: 2px solid var(--border-soft);">奉納者氏名 <span id="sort-icon-name"></span></th>
+                            <th style="white-space: nowrap; padding: 12px 10px; border-bottom: 2px solid var(--border-soft);">住所</th>
+                            <th onclick="toggleSort('amount')" style="cursor: pointer; white-space: nowrap; padding: 12px 10px; border-bottom: 2px solid var(--border-soft);">金額 / 物品名 <span id="sort-icon-amount"></span></th>
+                            <th style="text-align: center; white-space: nowrap; padding: 12px 10px; border-bottom: 2px solid var(--border-soft); position: sticky; right: 0; background: #f2ece2; z-index: 11;">操作</th>
                         </tr>
                     </thead>
                     <tbody id="recordsTbody">
@@ -1855,7 +1936,7 @@
             </div>
 
             <!-- 50件パジネーション 「さらに表示」ボタン -->
-            <button type="button" class="btn btn-secondary" id="btnLoadMore" onclick="loadMoreRecords()" style="display: none; width: 100%; margin-top: 12px; padding: 12px; font-weight: 600; background: #f1f5f9; border: 1px solid #cbd5e1; color: #334155; border-radius: 8px; cursor: pointer;">
+            <button type="button" class="btn btn-secondary" id="btnLoadMore" onclick="loadMoreRecords()" style="display: none; width: 100%; margin-top: 12px; padding: 12px; font-weight: 600; background: #f2ece2; border: 1px solid var(--border-soft); color: var(--text-primary); border-radius: 8px; cursor: pointer;">
                 <i class="fa-solid fa-angles-down"></i> さらに表示 (残り <span id="remainingCount">0</span> 件)
             </button>
         </div> <!-- End 名簿一覧カード -->
@@ -1871,9 +1952,9 @@
             <pre id="debugLog"></pre>
         </div>
 
-        <footer style="text-align: center; padding: 20px 0; font-size: 13px; color: #94a3b8; border-top: 1px solid #e2e8f0; margin-top: 20px; display: flex; align-items: center; justify-content: center; gap: 12px;">
-            <span>奉納ビラシステム v85 (2026/09/04 更新)</span>
-            <button type="button" class="btn" onclick="openLogModal()" style="padding: 3px 10px; font-size: 11px; background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; border-radius: 12px; display: inline-flex; align-items: center; gap: 4px;">
+        <footer style="grid-column: 1 / -1; text-align: center; padding: 20px 0; font-size: 13px; color: var(--text-secondary); border-top: 1px solid var(--border-soft); margin-top: 20px; display: flex; align-items: center; justify-content: center; gap: 12px;">
+            <span>奉納ビラシステム v86 (2026/12/03 更新)</span>
+            <button type="button" class="btn" onclick="openLogModal()" style="padding: 3px 10px; font-size: 11px; background: #f2ece2; color: var(--text-secondary); border: 1px solid var(--border-soft); border-radius: 12px; display: inline-flex; align-items: center; gap: 4px;">
                 <i class="fa-solid fa-list-check"></i> ログ
                 <span id="logBadge" style="background: #94a3b8; color: white; border-radius: 10px; padding: 1px 6px; font-size: 10px; font-weight: bold;">0</span>
             </button>
@@ -1932,9 +2013,13 @@
                 <input type="text" id="sheetSearchInput" class="search-input" placeholder="直接入力 または 検索..." oninput="handleSheetSearch()">
                 <button class="btn-close" onclick="closeBottomSheet()"><i class="fa-solid fa-circle-xmark"></i></button>
             </div>
+            <div id="sheetRepeaterOptions" style="margin-top: 10px; display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--text-secondary);">
+                <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 600;">
+                    <input type="checkbox" id="chkFillLastAmount" checked style="transform: scale(1.1);">
+                    <span>前回の金額・台紙も一緒に引き継ぐ</span>
+                </label>
+            </div>
         </div>
-        
-
         
         <div class="sheet-content" id="sheetListContent">
             <!-- 動的リスト -->
@@ -1943,6 +2028,181 @@
         <button class="btn-confirm-new" id="btnConfirmNew" onclick="confirmNewSheetInput()">
             「<span id="newSheetInputText"></span>」で決定する
         </button>
+    </div>
+
+    <!-- 設定・管理モーダル (z-index: 9500) -->
+    <div class="center-modal-overlay" id="settingsModalOverlay" onclick="if (event.target === this) closeSettingsModal()">
+        <div class="center-modal" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+            <div class="center-modal-header">
+                <h3 id="settingsModalTitle" style="font-size: 17px; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 8px;">
+                    <i class="fa-solid fa-gear" style="color: var(--accent);"></i> 設定・管理
+                </h3>
+                <button type="button" class="btn-close" onclick="closeSettingsModal()" aria-label="閉じる"><i class="fa-solid fa-circle-xmark"></i></button>
+            </div>
+            <div class="tabs" id="settingsTabs">
+                <button type="button" class="tab-btn active" data-settings-tab="gas" onclick="switchSettingsTab('gas')">
+                    <i class="fa-solid fa-share-nodes"></i> GAS連携・認証
+                </button>
+                <button type="button" class="tab-btn" data-settings-tab="paper" onclick="switchSettingsTab('paper')">
+                    <i class="fa-solid fa-ruler-combined"></i> 用紙・領収書
+                </button>
+                <button type="button" class="tab-btn" data-settings-tab="backup" onclick="switchSettingsTab('backup')">
+                    <i class="fa-solid fa-database"></i> バックアップ・CSV
+                </button>
+            </div>
+            <div class="center-modal-body">
+                <!-- タブ1: GAS連携・認証 -->
+                <div class="settings-tab-panel active" id="settingsTab-gas">
+                    <div class="form-group" style="margin-bottom: 12px;">
+                        <label for="gasUrlInput">GAS ウェブアプリの URL</label>
+                        <input type="text" id="gasUrlInput" class="form-control" placeholder="https://script.google.com/macros/s/.../exec" oninput="saveGasUrl()" autocomplete="off">
+                    </div>
+                    <div class="form-group" style="margin-bottom: 12px;">
+                        <label for="gasTokenInput">共有トークン（GASのアクセス制限用）</label>
+                        <div style="display:flex; gap:6px;">
+                            <input type="password" id="gasTokenInput" class="form-control" placeholder="未設定（GAS側も未設定なら不要）" oninput="saveGasToken()" onchange="commitGasToken()" autocomplete="off">
+                            <button type="button" id="btnToggleGasToken" onclick="toggleGasTokenVisibility()" title="表示/非表示" style="font-size: 14px; padding: 10px 14px; background: #fffdf9; border: 1px solid var(--border-soft); color: var(--text-primary); border-radius: 8px; cursor: pointer; font-weight: 600;"><i class="fa-solid fa-eye"></i></button>
+                            <button type="button" id="btnGenGasToken" onclick="generateGasToken()" title="ランダム生成" style="font-size: 14px; padding: 10px 14px; background: #fffdf9; border: 1px solid var(--border-soft); color: var(--text-primary); border-radius: 8px; cursor: pointer; font-weight: 600;"><i class="fa-solid fa-dice"></i></button>
+                        </div>
+                        <small style="color: var(--text-secondary); font-size:11px;">スプレッドシートへの書き込みを、このトークンを知る端末だけに制限します。GAS側のスクリプトプロパティ SHARED_TOKEN と同じ値を入れてください。</small>
+                    </div>
+                    <div style="display: flex; gap: 10px; margin-top: 6px; flex-wrap: wrap;">
+                        <button type="button" class="btn btn-primary" id="btnCopyGAS" onclick="copyGasCodeToClipboard()" style="flex: 100%; font-size: 14px; padding: 10px 14px; background: var(--accent); color: #fff; border: none; border-radius: 8px; cursor: pointer; font-weight: 600; text-align: center;">
+                            <i class="fa-solid fa-copy"></i> 配布用 GASコードをコピー
+                        </button>
+                        <button type="button" class="btn btn-primary" id="btnSyncGAS" onclick="syncFromGAS()" style="flex: 1.3; font-size: 14px; padding: 10px 14px; background: var(--accent); color: #fff; border: none; border-radius: 8px; cursor: pointer; font-weight: 600;">
+                            <i class="fa-solid fa-rotate"></i> サジェスト同期
+                        </button>
+                        <button type="button" class="btn btn-primary" id="btnRestoreGAS" onclick="restoreFromGAS()" style="flex: 1.3; font-size: 14px; padding: 10px 14px; background: var(--warning); color: #fff; border: none; border-radius: 8px; cursor: pointer; font-weight: 600;">
+                            <i class="fa-solid fa-cloud-arrow-down"></i> 名簿フル復元
+                        </button>
+                        <button type="button" class="btn btn-secondary" onclick="forceClearAppCache()" style="flex: 1; font-size: 14px; padding: 10px 14px; background: #fff5f5; border: 1px solid #fca5a5; color: #b91c1c; border-radius: 8px; cursor: pointer; font-weight: 600;">
+                            <i class="fa-solid fa-trash-can"></i> キャッシュ消去
+                        </button>
+                        <a href="https://docs.google.com/spreadsheets/d/1C2b6pVrPqrU9c9cl2pA5gqe1_8jPv8NhuX3kXSnRxm0/edit" target="_blank" rel="noopener noreferrer" style="flex: 100%; text-align: center; text-decoration: none; font-size: 14px; padding: 10px 14px; background: var(--success); color: #fff; border: none; border-radius: 8px; font-weight: 600; display: inline-block; margin-top: 4px;">
+                            <i class="fa-solid fa-file-excel"></i> スプレッドシートを開く
+                        </a>
+                    </div>
+                </div>
+
+                <!-- タブ2: 用紙・領収書 -->
+                <div class="settings-tab-panel" id="settingsTab-paper">
+                    <div class="form-group">
+                        <label for="paperPresetSelect">初期用紙サイズを選択</label>
+                        <select id="paperPresetSelect" class="form-control" onchange="onPaperPresetChange(this.value)">
+                            <option value="tanzaku">長尺短冊 (105mm × 390mm) [標準]</option>
+                            <option value="a4">A4 用紙 (210mm × 297mm)</option>
+                            <option value="b5">B5 用紙 (182mm × 257mm)</option>
+                            <option value="custom">カスタム指定 (ミリ単位)</option>
+                        </select>
+                    </div>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;" id="customPaperDimensions">
+                        <div>
+                            <label for="paperWidthInput">幅 (mm)</label>
+                            <input type="number" id="paperWidthInput" class="form-control" value="105" oninput="saveCustomPaperSize()">
+                        </div>
+                        <div>
+                            <label for="paperHeightInput">高さ (mm)</label>
+                            <input type="number" id="paperHeightInput" class="form-control" value="390" oninput="saveCustomPaperSize()">
+                        </div>
+                    </div>
+                    <button type="button" class="btn btn-secondary" onclick="resetPaperSize()" style="width: 100%; margin-top: 12px; font-size: 13px; padding: 10px;">
+                        <i class="fa-solid fa-rotate-left"></i> 用紙サイズをデフォルトに戻す
+                    </button>
+
+                    <div class="form-group" style="margin-top: 16px; border-top: 1px dashed var(--border-soft); padding-top: 14px;">
+                        <label for="receiptPaperPresetSelect" style="font-weight: bold; color: var(--accent);">
+                            <i class="fa-solid fa-receipt"></i> 領収書 用紙サイズを選択
+                        </label>
+                        <select id="receiptPaperPresetSelect" class="form-control" onchange="onReceiptPaperPresetChange(this.value)">
+                            <option value="a5_landscape" selected>A5 横 (210mm × 148mm) [標準]</option>
+                            <option value="a6_landscape">A6 横 (148mm × 105mm)</option>
+                            <option value="a4_portrait">A4 縦 (210mm × 297mm)</option>
+                            <option value="custom">カスタム指定 (ミリ単位)</option>
+                        </select>
+                    </div>
+                    <div style="display: none; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px;" id="receiptCustomPaperDimensions">
+                        <div>
+                            <label for="receiptPaperWidthInput">領収書 幅 (mm)</label>
+                            <input type="number" id="receiptPaperWidthInput" class="form-control" value="210" oninput="saveReceiptCustomPaperSize()">
+                        </div>
+                        <div>
+                            <label for="receiptPaperHeightInput">領収書 高さ (mm)</label>
+                            <input type="number" id="receiptPaperHeightInput" class="form-control" value="148" oninput="saveReceiptCustomPaperSize()">
+                        </div>
+                    </div>
+
+                    <div class="form-group" style="margin-top: 12px; border-top: 1px dashed var(--border-soft); padding-top: 12px;">
+                        <label for="receiptIssuerInput">領収書（受領証）の発行者名</label>
+                        <input type="text" id="receiptIssuerInput" class="form-control" placeholder="例: 〇〇神社 奉納事業実行委員会" oninput="saveReceiptIssuer(this.value)">
+                    </div>
+                    <div class="form-group" style="margin-top: 8px;">
+                        <label for="receiptIssuerAddressInput">領収書（受領証）の発行者住所</label>
+                        <input type="text" id="receiptIssuerAddressInput" class="form-control" placeholder="〒・住所（領収書に印字されます。空欄なら非表示）" oninput="handleReceiptIssuerAddressInput(this.value)">
+                    </div>
+                </div>
+
+                <!-- タブ3: バックアップ・CSV -->
+                <div class="settings-tab-panel" id="settingsTab-backup">
+                    <p id="storageStatus" style="font-size: 12px; font-weight: bold; color: var(--text-secondary); margin-bottom: 14px;">
+                        永続ストレージ: 確認中...
+                    </p>
+                    <div style="display: flex; gap: 10px; margin-top: 6px; flex-wrap: wrap;">
+                        <button type="button" class="btn btn-primary" onclick="exportBackupData()" style="flex: 1; font-size: 14px; padding: 10px 14px; background: var(--success); color: #fff; border: none; border-radius: 8px; cursor: pointer;">
+                            <i class="fa-solid fa-download"></i> 全データ書き出し (JSON)
+                        </button>
+                        <button type="button" class="btn btn-secondary" onclick="document.getElementById('importBackupFile').click()" style="flex: 1; font-size: 14px; padding: 10px 14px; background: #fffdf9; border: 1px solid var(--border-soft); color: var(--text-primary); border-radius: 8px; cursor: pointer;">
+                            <i class="fa-solid fa-upload"></i> バックアップ読み込み
+                        </button>
+                        <input type="file" id="importBackupFile" accept=".json" style="display: none;" onchange="importBackupData(event)">
+                    </div>
+                    <div style="margin-top: 16px; padding-top: 14px; border-top: 1px dashed var(--border-soft);">
+                        <button type="button" class="btn btn-secondary" onclick="openCsvImportModalFromSettings()" style="width: 100%; font-size: 14px; padding: 12px 14px; color: var(--accent); border-color: var(--accent);">
+                            <i class="fa-solid fa-file-csv"></i> 過去名簿 (CSV) 一括インポートを開く
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <div style="padding: 12px 20px; border-top: 1px solid var(--border-soft); background: #fffdf9; display: flex; justify-content: flex-end;">
+                <button type="button" class="btn btn-secondary" onclick="closeSettingsModal()" style="padding: 8px 20px;">閉じる</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 同日重複確認モーダル -->
+    <div class="confirm-modal-overlay" id="duplicateModalOverlay" onclick="if (event.target === this) confirmDuplicatePrint(false)">
+        <div class="confirm-modal" id="duplicateModal" role="dialog" aria-modal="true">
+            <div style="display: flex; align-items: center; gap: 10px; color: var(--warning); font-weight: 700; font-size: 17px;">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+                <span>本日の重複登録の確認</span>
+            </div>
+            <p style="font-size: 14px; line-height: 1.6; color: var(--text-primary);">
+                「<strong id="duplicateModalName"></strong>」様は本日すでに名簿へ登録されています。<br>
+                このまま印刷・登録を続行してもよろしいですか？
+            </p>
+            <div style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 6px;">
+                <button type="button" class="btn btn-secondary" onclick="confirmDuplicatePrint(false)" style="padding: 10px 18px;">キャンセル</button>
+                <button type="button" class="btn btn-primary" onclick="confirmDuplicatePrint(true)" style="padding: 10px 18px;">このまま続行する</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- レコード削除確認モーダル -->
+    <div class="confirm-modal-overlay" id="deleteConfirmModalOverlay" onclick="if (event.target === this) confirmDeleteRecord(false)">
+        <div class="confirm-modal" id="deleteConfirmModal" role="dialog" aria-modal="true">
+            <div style="display: flex; align-items: center; gap: 10px; color: var(--danger); font-weight: 700; font-size: 17px;">
+                <i class="fa-solid fa-trash-can"></i>
+                <span>名簿レコードの削除確認</span>
+            </div>
+            <p style="font-size: 14px; line-height: 1.6; color: var(--text-primary);">
+                「<strong id="deleteConfirmModalName"></strong>」様のレコードを名簿から削除しますか？
+            </p>
+            <div id="deleteConfirmModalMeta" style="font-size: 12px; color: var(--text-secondary); background: #f2ece2; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border-soft);"></div>
+            <div style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 6px;">
+                <button type="button" class="btn btn-secondary" onclick="confirmDeleteRecord(false)" style="padding: 10px 18px;">キャンセル</button>
+                <button type="button" class="btn btn-primary" onclick="confirmDeleteRecord(true)" style="padding: 10px 18px; background: var(--danger);">削除する</button>
+            </div>
+        </div>
     </div>
 
     <!-- オフライン送信キュー管理モーダル -->
@@ -1978,7 +2238,7 @@
             <div class="sheet-handle"></div>
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
                 <h3 style="font-size: 18px; font-weight: bold; color: var(--text-primary); display: flex; align-items: center; gap: 8px;">
-                    <i class="fa-solid fa-code" style="color: #0284c7;"></i> GASコード（手動コピー）
+                    <i class="fa-solid fa-code" style="color: var(--accent);"></i> GASコード（手動コピー）
                 </h3>
                 <button class="btn-close" onclick="closeGasCodeFallbackModal()"><i class="fa-solid fa-circle-xmark"></i></button>
             </div>
@@ -2001,7 +2261,7 @@
             <div class="sheet-handle"></div>
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
                 <h3 style="font-size: 18px; font-weight: bold; color: var(--text-primary); display: flex; align-items: center; gap: 8px;">
-                    <i class="fa-solid fa-file-csv" style="color: #0284c7;"></i> 過去名簿 (CSV) の一括インポート
+                    <i class="fa-solid fa-file-csv" style="color: var(--accent);"></i> 過去名簿 (CSV) の一括インポート
                 </h3>
                 <button class="btn-close" onclick="closeCsvImportModal()"><i class="fa-solid fa-circle-xmark"></i></button>
             </div>
@@ -2010,20 +2270,20 @@
             </p>
         </div>
         <div class="sheet-content" style="padding: 16px;">
-            <div style="border: 2px dashed #94a3b8; padding: 24px; text-align: center; border-radius: 12px; background: #f8fafc; cursor: pointer;" onclick="document.getElementById('csvFileInput').click()">
-                <i class="fa-solid fa-cloud-arrow-up" style="font-size: 32px; color: #0284c7; margin-bottom: 8px;"></i>
-                <div style="font-weight: bold; color: #334155; font-size: 14px;">CSVファイルを選択 または ドラッグ＆ドロップ</div>
-                <div style="font-size: 11px; color: #64748B; margin-top: 4px;">(Shift-JIS または UTF-8 に対応)</div>
+            <div style="border: 2px dashed var(--border-soft); padding: 24px; text-align: center; border-radius: 12px; background: #fffdf9; cursor: pointer;" onclick="document.getElementById('csvFileInput').click()">
+                <i class="fa-solid fa-cloud-arrow-up" style="font-size: 32px; color: var(--accent); margin-bottom: 8px;"></i>
+                <div style="font-weight: bold; color: var(--text-primary); font-size: 14px;">CSVファイルを選択 または ドラッグ＆ドロップ</div>
+                <div style="font-size: 11px; color: var(--text-secondary); margin-top: 4px;">(Shift-JIS または UTF-8 に対応)</div>
                 <input type="file" id="csvFileInput" accept=".csv, .txt" style="display: none;" onchange="handleCsvFileSelect(event)">
             </div>
             <div id="csvPreviewArea" style="margin-top: 16px; display: none;">
-                <h4 style="font-size: 14px; font-weight: bold; margin-bottom: 8px; color: #1e293b;">プレビュー & 列設定 (最初の5件)</h4>
-                <div id="csvPreviewTableContainer" style="overflow-x: auto; max-height: 200px; border: 1px solid #cbd5e1; border-radius: 8px;"></div>
-                <div style="margin-top: 12px; font-size: 13px; font-weight: bold; color: #0284c7;" id="csvCountText"></div>
+                <h4 style="font-size: 14px; font-weight: bold; margin-bottom: 8px; color: var(--text-primary);">プレビュー & 列設定 (最初の5件)</h4>
+                <div id="csvPreviewTableContainer" style="overflow-x: auto; max-height: 200px; border: 1px solid var(--border-soft); border-radius: 8px;"></div>
+                <div style="margin-top: 12px; font-size: 13px; font-weight: bold; color: var(--accent);" id="csvCountText"></div>
             </div>
         </div>
-        <div style="padding: 16px; display: flex; gap: 10px; background: #fff; border-top: 1px solid #e2e8f0;">
-            <button class="btn btn-primary" id="btnExecuteCsvImport" onclick="executeCsvImport()" style="flex: 1; padding: 12px; font-weight: bold; background: #0284c7;" disabled>
+        <div style="padding: 16px; display: flex; gap: 10px; background: #fffdf9; border-top: 1px solid var(--border-soft);">
+            <button class="btn btn-primary" id="btnExecuteCsvImport" onclick="executeCsvImport()" style="flex: 1; padding: 12px; font-weight: bold; background: var(--accent);" disabled>
                 <i class="fa-solid fa-file-import"></i> 一括インポートを実行
             </button>
             <button class="btn btn-secondary" onclick="closeCsvImportModal()" style="padding: 12px 20px;">閉じる</button>
@@ -2031,7 +2291,7 @@
     </div>
 
     <!-- 差し込み印刷制御JavaScript (キャッシュ回避用パラメータ付与) -->
-    <script src="app.js?v=85"></script>
+    <script src="app.js?v=86"></script>
 
 </body>
 </html>

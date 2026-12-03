@@ -500,6 +500,13 @@ describe("getStatsRange", () => {
         expect(range.to).toEqual(new Date(2026, 11, 31, 23, 59, 59, 999));
     });
 
+    it("last_year は前年1/1 〜 12/31 23:59:59.999（ラベル「昨年」）", () => {
+        const range = fns.getStatsRange("last_year");
+        expect(range.from).toEqual(new Date(2025, 0, 1, 0, 0, 0, 0));
+        expect(range.to).toEqual(new Date(2025, 11, 31, 23, 59, 59, 999));
+        expect(range.label).toBe("昨年");
+    });
+
     it("all は null（絞り込み無し）", () => {
         expect(fns.getStatsRange("all")).toBeNull();
     });
