@@ -1936,6 +1936,7 @@
                             <button type="button" id="btnPreviewZoomName" onclick="setPreviewZoom('field:name')" style="padding: 2px 8px; font-size: 11px; font-weight: bold; background: transparent; color: #6b5e55; border: none; border-radius: 6px; cursor: pointer;">氏名</button>
                             <button type="button" id="btnPreviewZoomAmount" onclick="setPreviewZoom('field:amount')" style="padding: 2px 8px; font-size: 11px; font-weight: bold; background: transparent; color: #6b5e55; border: none; border-radius: 6px; cursor: pointer;">金額</button>
                         </div>
+                        <button type="button" id="btnFieldEditMode" onclick="toggleFieldEditMode()" aria-pressed="false" title="プレビュー上で氏名・金額の位置とサイズをドラッグ調整" style="padding: 3px 10px; font-size: 11px; font-weight: bold; background: transparent; color: #6b5e55; border: 1px solid var(--border-soft); border-radius: 8px; cursor: pointer;"><i class="fa-solid fa-up-down-left-right"></i> 位置を調整</button>
                     </div>
                     <div>
                         <label style="font-size: 13px; font-weight: normal; cursor: pointer; display: flex; align-items: center; gap: 4px; white-space: nowrap;">
@@ -1944,6 +1945,14 @@
                     </div>
                 </div>
 
+                <!-- 位置調整ツールバー (v87: 「位置を調整」ON時のみ表示) -->
+                <div id="fieldEditToolbar" style="display: none; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; font-size: 12px; color: #6b5e55;">
+                    <span>選択中: <b id="fieldEditSelectedLabel">氏名</b></span>
+                    <button type="button" onclick="fieldEditChangeFont(-1)" style="min-width: 36px; min-height: 32px; font-size: 12px; font-weight: bold; border: 1px solid var(--border-soft); border-radius: 6px; background: #fff; cursor: pointer;">A−</button>
+                    <button type="button" onclick="fieldEditChangeFont(1)" style="min-width: 36px; min-height: 32px; font-size: 12px; font-weight: bold; border: 1px solid var(--border-soft); border-radius: 6px; background: #fff; cursor: pointer;">A＋</button>
+                    <button type="button" onclick="fieldEditUndo()" style="min-height: 32px; font-size: 12px; border: 1px solid var(--border-soft); border-radius: 6px; background: #fff; cursor: pointer; padding: 0 8px;">元に戻す</button>
+                    <span style="font-size: 11px;">ドラッグで移動／枠の端・角でサイズ変更／矢印キー 0.5mm（Shift 0.1mm）／Altでスナップ解除</span>
+                </div>
                 <!-- プレビュービューポート (max-height: 75vh で全体すっぽり収まる) -->
                 <div id="previewViewport" class="preview-container" style="position: relative; max-height: 75vh; min-height: 350px; overflow: auto; display: flex; justify-content: center; align-items: flex-start; background: #f2ece2; border: 1px solid var(--border-soft); border-radius: 12px; padding: 12px; box-sizing: border-box;">
                     <div class="preview-overlay" id="previewOverlay" style="display: none;">
@@ -2132,7 +2141,7 @@
         </div>
 
         <footer style="grid-column: 1 / -1; text-align: center; padding: 20px 0; font-size: 13px; color: var(--text-secondary); border-top: 1px solid var(--border-soft); margin-top: 20px; display: flex; align-items: center; justify-content: center; gap: 12px;">
-            <span>奉納ビラシステム v86 (2026/12/03 更新)</span>
+            <span>奉納ビラシステム v87 (2026/12/20 更新)</span>
             <button type="button" class="btn" onclick="openLogModal()" style="padding: 3px 10px; font-size: 11px; background: #f2ece2; color: var(--text-secondary); border: 1px solid var(--border-soft); border-radius: 12px; display: inline-flex; align-items: center; gap: 4px;">
                 <i class="fa-solid fa-list-check"></i> ログ
                 <span id="logBadge" style="background: #94a3b8; color: white; border-radius: 10px; padding: 1px 6px; font-size: 10px; font-weight: bold;">0</span>
@@ -2470,7 +2479,7 @@
     </div>
 
     <!-- 差し込み印刷制御JavaScript (キャッシュ回避用パラメータ付与) -->
-    <script src="app.js?v=86"></script>
+    <script src="app.js?v=87"></script>
 
 </body>
 </html>

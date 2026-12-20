@@ -235,7 +235,7 @@ if (pdfjsLib) {
 
 // --- 定数・グローバル変数 ---
 const FONT_URL = "hgs_gyoshotai.ttf"; // HGS行書体（TTCから抽出したTTF形式）を使用
-const APP_VERSION = "86"; // index.html の <script src="app.js?v=XX"> と同期させること
+const APP_VERSION = "87"; // index.html の <script src="app.js?v=XX"> と同期させること
 // 注: templates_config.json が実行時設定の正本。取得失敗時のみ app.js の getFallbackConfig() にフォールバックする。
 
 let currentTemplate = "10000en";
@@ -2906,6 +2906,333 @@ function applyPreviewDisplaySize() {
     }
 }
 
+// ============================================================
+// v87: プレビュー上での位置・サイズ調整（ドラッグ / ハンドル / A−A＋）
+// ============================================================
+// 純粋関数: ドラッグ量(mm, 画面座標: 右が+/下が+)から新しい {x, y, width_mm, height_mm} を返す。
+// start: {x, y, width_mm, height_mm}（PDF座標系: mm・左下原点・xは枠の中心）
+// mode : "move" または "n" "s" "e" "w" の組合せ ("ne", "sw" など。順不同)
+// opts : { snap: スナップ刻み(mm, 0/未指定で無効), centerX: 用紙中央X(mm, move時の吸着用), centerTol: 吸着許容(mm, 既定1) }
+// 反対側の辺は固定される。幅・高さは最小値(5mm / 10mm)でクランプ。
+function applyFieldDrag(start, mode, dxMm, dyMm, opts) {
+    const o = opts || {};
+    const snap = Number(o.snap) > 0 ? Number(o.snap) : 0;
+    const r2 = (v) => Math.round(v * 100) / 100;
+    const MIN_W = 5, MIN_H = 10; // 最小の枠サイズ(mm)
+    let dx = Number(dxMm) || 0;
+    let dy = Number(dyMm) || 0;
+    if (snap) {
+        dx = Math.round(dx / snap) * snap;
+        dy = Math.round(dy / snap) * snap;
+    }
+    let x = Number(start.x) || 0;
+    let y = Number(start.y) || 0;
+    let w = Number(start.width_mm) || 30;
+    let h = Number(start.height_mm) || 150;
+
+    if (mode === "move") {
+        x += dx;
+        y -= dy; // 画面の下方向 = PDF座標では y 減少
+        if (Number.isFinite(o.centerX)) {
+            const tol = Number.isFinite(o.centerTol) ? o.centerTol : 1;
+            if (Math.abs(x - o.centerX) <= tol) x = o.centerX;
+        }
+    } else {
+        const m = String(mode || "");
+        if (m.includes("e")) {
+            const nw = Math.max(MIN_W, w + dx);
+            x += (nw - w) / 2;
+            w = nw;
+        } else if (m.includes("w")) {
+            const nw = Math.max(MIN_W, w - dx);
+            x -= (nw - w) / 2;
+            w = nw;
+        }
+        if (m.includes("s")) {
+            h = Math.max(MIN_H, h + dy);
+        } else if (m.includes("n")) {
+            const nh = Math.max(MIN_H, h - dy);
+            y += nh - h; // 上辺が上へ動く = y 増加（下辺は固定）
+            h = nh;
+        }
+    }
+    return { x: r2(x), y: r2(y), width_mm: r2(w), height_mm: r2(h) };
+}
+
+// 純粋関数: フォントサイズ変更。枠の上端（y + font_size）が動かないよう y を補正する。
+function applyFieldFontDelta(start, delta) {
+    const f0 = Number(start.font_size) || 12;
+    const f1 = Math.min(120, Math.max(6, f0 + delta));
+    const ptToMm = 25.4 / 72;
+    const y = (Number(start.y) || 0) - (f1 - f0) * ptToMm;
+    return { font_size: f1, y: Math.round(y * 100) / 100 };
+}
+
+let fieldEditMode = false;
+let fieldEditSelected = "name";
+let fieldEditUndoStack = [];
+let fieldEditDrag = null;
+let fieldEditRaf = 0;
+let fieldEditScrollLock = null;
+let fieldEditObserver = null;
+const FIELD_EDIT_KEYS = ["name", "amount"];
+const FIELD_EDIT_LABELS = { name: "氏名", amount: "金額" };
+
+function getFieldEditLayer() {
+    const viewport = document.getElementById("previewViewport");
+    if (!viewport) return null;
+    let layer = document.getElementById("fieldEditLayer");
+    if (!layer) {
+        layer = document.createElement("div");
+        layer.id = "fieldEditLayer";
+        layer.style.cssText = "position:absolute; display:none; z-index:3; pointer-events:none;";
+        viewport.appendChild(layer);
+        const dirs = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
+        const pos = {
+            nw: "left:0;top:0;cursor:nwse-resize;", n: "left:50%;top:0;cursor:ns-resize;",
+            ne: "left:100%;top:0;cursor:nesw-resize;", e: "left:100%;top:50%;cursor:ew-resize;",
+            se: "left:100%;top:100%;cursor:nwse-resize;", s: "left:50%;top:100%;cursor:ns-resize;",
+            sw: "left:0;top:100%;cursor:nesw-resize;", w: "left:0;top:50%;cursor:ew-resize;"
+        };
+        FIELD_EDIT_KEYS.forEach((key) => {
+            const box = document.createElement("div");
+            box.className = "field-edit-box";
+            box.dataset.field = key;
+            box.tabIndex = 0;
+            box.style.cssText = "position:absolute; box-sizing:border-box; border:2px dashed #7c1d2a; background:rgba(124,29,42,0.08); pointer-events:auto; touch-action:none; cursor:move; outline:none;";
+            const tag = document.createElement("span");
+            tag.className = "field-edit-tag";
+            tag.style.cssText = "position:absolute; left:0; top:-20px; font-size:11px; font-weight:bold; color:#fff; background:#7c1d2a; padding:1px 6px; border-radius:4px; white-space:nowrap; pointer-events:none;";
+            box.appendChild(tag);
+            dirs.forEach((d) => {
+                const hd = document.createElement("div");
+                hd.dataset.mode = d;
+                hd.style.cssText = "position:absolute; width:32px; height:32px; margin:-16px 0 0 -16px; touch-action:none; display:flex; align-items:center; justify-content:center; " + pos[d];
+                const dot = document.createElement("span");
+                dot.style.cssText = "width:10px; height:10px; background:#fff; border:2px solid #7c1d2a; border-radius:2px; pointer-events:none;";
+                hd.appendChild(dot);
+                box.appendChild(hd);
+            });
+            box.addEventListener("pointerdown", onFieldEditPointerDown);
+            box.addEventListener("pointermove", onFieldEditPointerMove);
+            box.addEventListener("pointerup", onFieldEditPointerUp);
+            box.addEventListener("pointercancel", onFieldEditPointerCancel);
+            box.addEventListener("keydown", onFieldEditKeyDown);
+            layer.appendChild(box);
+        });
+        const guide = document.createElement("div");
+        guide.id = "fieldEditCenterGuide";
+        guide.style.cssText = "position:absolute; left:50%; top:0; bottom:0; width:0; border-left:1px dashed #1f77b4; display:none; pointer-events:none;";
+        layer.appendChild(guide);
+    }
+    if (!fieldEditObserver && typeof ResizeObserver !== "undefined") {
+        fieldEditObserver = new ResizeObserver(() => syncFieldEditLayer());
+        const cv = document.getElementById("pdfCanvas");
+        if (cv) fieldEditObserver.observe(cv);
+        fieldEditObserver.observe(viewport);
+    }
+    return layer;
+}
+
+// 設定値・キャンバス表示位置からオーバーレイ枠を再描画する（プレビュー更新後・ズーム変更後に呼ぶ）
+function syncFieldEditLayer() {
+    const cv = document.getElementById("pdfCanvas");
+    const toolbar = document.getElementById("fieldEditToolbar");
+    if (toolbar) toolbar.style.display = fieldEditMode ? "flex" : "none";
+    const layer = fieldEditMode ? getFieldEditLayer() : document.getElementById("fieldEditLayer");
+    if (!layer) return;
+    const vp = cv && cv._unscaledViewport;
+    if (!fieldEditMode || !cv || cv.style.display === "none" || !vp || !cv.offsetWidth) {
+        layer.style.display = "none";
+        return;
+    }
+    layer.style.display = "block";
+    layer.style.left = cv.offsetLeft + "px";
+    layer.style.top = cv.offsetTop + "px";
+    layer.style.width = cv.offsetWidth + "px";
+    layer.style.height = cv.offsetHeight + "px";
+    FIELD_EDIT_KEYS.forEach((key) => {
+        const box = layer.querySelector('.field-edit-box[data-field="' + key + '"]');
+        if (!box) return;
+        const rect = computeFieldRectPt(key);
+        if (!rect) { box.style.display = "none"; return; }
+        box.style.display = "block";
+        box.style.left = (rect.left / vp.width * 100) + "%";
+        box.style.top = (rect.top / vp.height * 100) + "%";
+        box.style.width = (rect.width / vp.width * 100) + "%";
+        box.style.height = (rect.height / vp.height * 100) + "%";
+        const sel = key === fieldEditSelected;
+        box.style.borderStyle = sel ? "solid" : "dashed";
+        box.style.zIndex = sel ? "2" : "1";
+        box.querySelectorAll("[data-mode]").forEach((h) => { h.style.display = sel ? "flex" : "none"; });
+        const s = designSettings[currentTemplate][key];
+        box.querySelector(".field-edit-tag").textContent = FIELD_EDIT_LABELS[key] + " " + (Number(s.font_size) || 0) + "pt";
+    });
+    const lbl = document.getElementById("fieldEditSelectedLabel");
+    if (lbl) lbl.textContent = FIELD_EDIT_LABELS[fieldEditSelected] || "";
+    // フィールド拡大モードの自動スクロールによる再ジャンプを抑止（ドラッグ直後のみ）
+    if (fieldEditScrollLock && Date.now() < fieldEditScrollLock.until) {
+        const lock = fieldEditScrollLock;
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+            const vpEl = document.getElementById("previewViewport");
+            if (vpEl && cv.offsetWidth === lock.canvasW) {
+                vpEl.scrollLeft = lock.left;
+                vpEl.scrollTop = lock.top;
+            }
+        }));
+    }
+}
+
+function toggleFieldEditMode() {
+    fieldEditMode = !fieldEditMode;
+    const btn = document.getElementById("btnFieldEditMode");
+    if (btn) {
+        btn.style.background = fieldEditMode ? "#7c1d2a" : "transparent";
+        btn.style.color = fieldEditMode ? "white" : "#6b5e55";
+        btn.setAttribute("aria-pressed", fieldEditMode ? "true" : "false");
+    }
+    syncFieldEditLayer();
+}
+
+function fieldEditPushUndo() {
+    const s = designSettings[currentTemplate];
+    if (!s) return;
+    fieldEditUndoStack.push({ template: currentTemplate, json: JSON.stringify(s) });
+    if (fieldEditUndoStack.length > 30) fieldEditUndoStack.shift();
+}
+
+function fieldEditUndo() {
+    const snap = fieldEditUndoStack.pop();
+    if (!snap) { showToast("これ以上戻せません", "warning"); return; }
+    if (snap.template !== currentTemplate) { fieldEditUndoStack = []; return; }
+    designSettings[currentTemplate] = JSON.parse(snap.json);
+    fieldEditCommit();
+}
+
+function fieldEditCommit() {
+    saveDesignSettings();
+    updateDpadUI();
+    triggerAutoUpdate();
+    const vpEl = document.getElementById("previewViewport");
+    const cv = document.getElementById("pdfCanvas");
+    if (vpEl && cv) {
+        fieldEditScrollLock = { left: vpEl.scrollLeft, top: vpEl.scrollTop, canvasW: cv.offsetWidth, until: Date.now() + 3000 };
+    }
+    syncFieldEditLayer();
+}
+
+function fieldEditChangeFont(delta) {
+    const s = designSettings[currentTemplate] && designSettings[currentTemplate][fieldEditSelected];
+    if (!s) return;
+    fieldEditPushUndo();
+    Object.assign(s, applyFieldFontDelta(s, delta));
+    fieldEditCommit();
+}
+
+function fieldEditMmPerPx() {
+    const cv = document.getElementById("pdfCanvas");
+    const r = cv.getBoundingClientRect();
+    if (!cv._unscaledViewport || !r.width) return 0;
+    return (cv._unscaledViewport.width / r.width) * 25.4 / 72;
+}
+
+function onFieldEditPointerDown(e) {
+    if (e.button !== undefined && e.button !== 0 && e.pointerType === "mouse") return;
+    const box = e.currentTarget;
+    const key = box.dataset.field;
+    const s = designSettings[currentTemplate] && designSettings[currentTemplate][key];
+    if (!s) return;
+    const handle = e.target.closest("[data-mode]");
+    const mmPerPx = fieldEditMmPerPx();
+    if (!mmPerPx) return;
+    fieldEditSelected = key;
+    fieldEditPushUndo();
+    fieldEditDrag = {
+        key, box, pointerId: e.pointerId,
+        mode: handle ? handle.dataset.mode : "move",
+        startX: e.clientX, startY: e.clientY, mmPerPx,
+        start: { x: Number(s.x) || 0, y: Number(s.y) || 0, width_mm: Number(s.width_mm) || 30, height_mm: Number(s.height_mm) || 150 },
+        moved: false
+    };
+    try { box.setPointerCapture(e.pointerId); } catch (err) { /* 無視 */ }
+    box.focus({ preventScroll: true });
+    e.preventDefault();
+    syncFieldEditLayer();
+}
+
+function onFieldEditPointerMove(e) {
+    const d = fieldEditDrag;
+    if (!d || e.pointerId !== d.pointerId) return;
+    d.lastEvent = { clientX: e.clientX, clientY: e.clientY, alt: e.altKey };
+    if (fieldEditRaf) return;
+    fieldEditRaf = requestAnimationFrame(() => {
+        fieldEditRaf = 0;
+        if (!fieldEditDrag || !fieldEditDrag.lastEvent) return;
+        const ev = fieldEditDrag.lastEvent;
+        const dxMm = (ev.clientX - d.startX) * d.mmPerPx;
+        const dyMm = (ev.clientY - d.startY) * d.mmPerPx;
+        if (Math.abs(ev.clientX - d.startX) + Math.abs(ev.clientY - d.startY) > 2) d.moved = true;
+        const centerX = mmFromPt(mmToPt(paperSizeSettings.width) / 2);
+        const res = applyFieldDrag(d.start, d.mode, dxMm, dyMm, { snap: ev.alt ? 0 : 0.5, centerX });
+        Object.assign(designSettings[currentTemplate][d.key], res);
+        const guide = document.getElementById("fieldEditCenterGuide");
+        if (guide) guide.style.display = (d.mode === "move" && Math.abs(res.x - centerX) < 0.01) ? "block" : "none";
+        syncFieldEditLayer();
+    });
+}
+
+function mmFromPt(pt) { return pt * 25.4 / 72; }
+
+function onFieldEditPointerUp(e) {
+    const d = fieldEditDrag;
+    if (!d || e.pointerId !== d.pointerId) return;
+    if (fieldEditRaf) { cancelAnimationFrame(fieldEditRaf); fieldEditRaf = 0; }
+    try { d.box.releasePointerCapture(e.pointerId); } catch (err) { /* 無視 */ }
+    fieldEditDrag = null;
+    const guide = document.getElementById("fieldEditCenterGuide");
+    if (guide) guide.style.display = "none";
+    if (d.lastEvent) {
+        // 最後の移動量を確定値として反映（rAF未実行分を取りこぼさない）
+        const dxMm = (d.lastEvent.clientX - d.startX) * d.mmPerPx;
+        const dyMm = (d.lastEvent.clientY - d.startY) * d.mmPerPx;
+        const centerX = mmFromPt(mmToPt(paperSizeSettings.width) / 2);
+        Object.assign(designSettings[currentTemplate][d.key], applyFieldDrag(d.start, d.mode, dxMm, dyMm, { snap: d.lastEvent.alt ? 0 : 0.5, centerX }));
+    }
+    if (!d.moved) { fieldEditUndoStack.pop(); syncFieldEditLayer(); return; }
+    fieldEditCommit();
+}
+
+function onFieldEditPointerCancel(e) {
+    const d = fieldEditDrag;
+    if (!d || e.pointerId !== d.pointerId) return;
+    if (fieldEditRaf) { cancelAnimationFrame(fieldEditRaf); fieldEditRaf = 0; }
+    Object.assign(designSettings[currentTemplate][d.key], d.start);
+    fieldEditUndoStack.pop();
+    fieldEditDrag = null;
+    syncFieldEditLayer();
+}
+
+function onFieldEditKeyDown(e) {
+    const box = e.currentTarget;
+    const key = box.dataset.field;
+    const s = designSettings[currentTemplate] && designSettings[currentTemplate][key];
+    if (!s) return;
+    if ((e.ctrlKey || e.metaKey) && (e.key === "z" || e.key === "Z")) {
+        e.preventDefault(); e.stopPropagation();
+        fieldEditUndo();
+        return;
+    }
+    const step = e.shiftKey ? 0.1 : 0.5;
+    const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+    const mv = moves[e.key];
+    if (!mv) return;
+    e.preventDefault(); e.stopPropagation();
+    fieldEditSelected = key;
+    fieldEditPushUndo();
+    Object.assign(s, applyFieldDrag({ x: s.x, y: s.y, width_mm: s.width_mm, height_mm: s.height_mm }, "move", mv[0], mv[1], { snap: 0 }));
+    fieldEditCommit();
+}
+
 window.addEventListener("resize", applyPreviewDisplaySize);
 
 // --- リアルタイムプレビュー更新（チラつき防止 ＆ 高画質内部解像度維持） ---
@@ -2961,6 +3288,7 @@ async function updatePreview() {
 
             pdfCanvas.style.display = "block";
             previewPlaceholder.style.display = "none";
+            syncFieldEditLayer();
             showStatus("プレビュー更新完了", false);
         } catch (error) {
             logError("PDF.js Render Error: " + error);

@@ -26,6 +26,8 @@ const fns = loadAppFunctions([
     "computeVerticalFit",
     "parsePrintedStatus",
     "mergeCloudRecord",
+    "applyFieldDrag",
+    "applyFieldFontDelta",
 ]);
 
 // withAuthParam / withAuthPayload はグローバル変数 gasSharedToken を参照するため、
@@ -906,5 +908,83 @@ describe("mergeCloudRecord（非破壊クラウド受信マージ）", () => {
         const res = fns.mergeCloudRecord(syncedLocal, cloudPrinted);
         expect(res.action).toBe("update");
         expect(res.record.printed).toBe(true);
+    });
+});
+
+// ---------------------------------------------------------------------------
+// applyFieldDrag / applyFieldFontDelta (v87: プレビュー上のドラッグ調整)
+// ---------------------------------------------------------------------------
+describe("applyFieldDrag", () => {
+    const start = { x: 50, y: 100, width_mm: 30, height_mm: 150 };
+    const { applyFieldDrag } = fns;
+    const { applyFieldFontDelta } = fns;
+
+    it("move: 右へ+dx、下へドラッグするとPDF座標のyは減る(y反転)", () => {
+        expect(applyFieldDrag(start, "move", 5, 10)).toEqual({ x: 55, y: 90, width_mm: 30, height_mm: 150 });
+        expect(applyFieldDrag(start, "move", -3, -4)).toEqual({ x: 47, y: 104, width_mm: 30, height_mm: 150 });
+    });
+
+    it("e: 右辺を広げると幅+dx、中心xは+dx/2（左辺固定）", () => {
+        expect(applyFieldDrag(start, "e", 10, 0)).toEqual({ x: 55, y: 100, width_mm: 40, height_mm: 150 });
+    });
+
+    it("w: 左辺を左へ広げると幅増、中心xは-Δ/2（右辺固定）", () => {
+        expect(applyFieldDrag(start, "w", -10, 0)).toEqual({ x: 45, y: 100, width_mm: 40, height_mm: 150 });
+    });
+
+    it("s: 下辺のみ高さが変わり、yは不変（上辺固定）", () => {
+        expect(applyFieldDrag(start, "s", 0, 20)).toEqual({ x: 50, y: 100, width_mm: 30, height_mm: 170 });
+    });
+
+    it("n: 上辺を上へ(dy<0)広げると高さ増、yも同量増える（下辺固定）", () => {
+        expect(applyFieldDrag(start, "n", 0, -20)).toEqual({ x: 50, y: 120, width_mm: 30, height_mm: 170 });
+    });
+
+    it("角(se / nw): 幅と高さを同時に変更", () => {
+        expect(applyFieldDrag(start, "se", 10, 20)).toEqual({ x: 55, y: 100, width_mm: 40, height_mm: 170 });
+        expect(applyFieldDrag(start, "nw", -10, -20)).toEqual({ x: 45, y: 120, width_mm: 40, height_mm: 170 });
+    });
+
+    it("最小サイズ: 幅5mm・高さ10mm未満にならず、固定辺は動かない", () => {
+        const r = applyFieldDrag(start, "e", -100, 0);
+        expect(r.width_mm).toBe(5);
+        expect(r.x - r.width_mm / 2).toBeCloseTo(50 - 15, 5); // 左辺固定
+        const r2 = applyFieldDrag(start, "w", 100, 0);
+        expect(r2.width_mm).toBe(5);
+        expect(r2.x + r2.width_mm / 2).toBeCloseTo(50 + 15, 5); // 右辺固定
+        const r3 = applyFieldDrag(start, "s", 0, -1000);
+        expect(r3.height_mm).toBe(10);
+        expect(r3.y).toBe(100);
+        const r4 = applyFieldDrag(start, "n", 0, 1000);
+        expect(r4.height_mm).toBe(10);
+        expect(r4.height_mm - r4.y).toBeCloseTo(150 - 100, 5); // 下辺 (h - y) は不変
+    });
+
+    it("snap: 0.5mm刻みに丸める（0指定で無効）", () => {
+        expect(applyFieldDrag(start, "move", 1.3, 0, { snap: 0.5 }).x).toBe(51.5);
+        expect(applyFieldDrag(start, "move", 1.3, 0, { snap: 0 }).x).toBe(51.3);
+    });
+
+    it("用紙中央への吸着(centerX)は move のみ・許容1mm", () => {
+        expect(applyFieldDrag(start, "move", 0.6, 0, { centerX: 51 }).x).toBe(51);
+        expect(applyFieldDrag(start, "move", 5, 0, { centerX: 51 }).x).toBe(55);
+        expect(applyFieldDrag(start, "e", 2, 0, { centerX: 51 }).x).toBe(51);
+    });
+
+    it("入力を破壊しない", () => {
+        const copy = { ...start };
+        applyFieldDrag(start, "se", 10, 10);
+        expect(start).toEqual(copy);
+    });
+});
+
+describe("applyFieldFontDelta", () => {
+    const { applyFieldFontDelta } = fns;
+    it("フォントを変えても枠の上端(y+font)が動かないようyを補正し、範囲内にクランプ", () => {
+        const r = applyFieldFontDelta({ font_size: 40, y: 100 }, 1);
+        expect(r.font_size).toBe(41);
+        expect(r.y).toBeCloseTo(100 - 25.4 / 72, 2);
+        expect(applyFieldFontDelta({ font_size: 6, y: 10 }, -1).font_size).toBe(6);
+        expect(applyFieldFontDelta({ font_size: 120, y: 10 }, 1).font_size).toBe(120);
     });
 });
