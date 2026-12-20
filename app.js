@@ -235,7 +235,7 @@ if (pdfjsLib) {
 
 // --- 定数・グローバル変数 ---
 const FONT_URL = "hgs_gyoshotai.ttf"; // HGS行書体（TTCから抽出したTTF形式）を使用
-const APP_VERSION = "87"; // index.html の <script src="app.js?v=XX"> と同期させること
+const APP_VERSION = "88"; // index.html の <script src="app.js?v=XX"> と同期させること
 // 注: templates_config.json が実行時設定の正本。取得失敗時のみ app.js の getFallbackConfig() にフォールバックする。
 
 let currentTemplate = "10000en";

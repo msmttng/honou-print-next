@@ -2141,7 +2141,7 @@
         </div>
 
         <footer style="grid-column: 1 / -1; text-align: center; padding: 20px 0; font-size: 13px; color: var(--text-secondary); border-top: 1px solid var(--border-soft); margin-top: 20px; display: flex; align-items: center; justify-content: center; gap: 12px;">
-            <span>奉納ビラシステム v87 (2026/12/20 更新)</span>
+            <span>奉納ビラシステム v88 (2026/12/20 更新)</span>
             <button type="button" class="btn" onclick="openLogModal()" style="padding: 3px 10px; font-size: 11px; background: #f2ece2; color: var(--text-secondary); border: 1px solid var(--border-soft); border-radius: 12px; display: inline-flex; align-items: center; gap: 4px;">
                 <i class="fa-solid fa-list-check"></i> ログ
                 <span id="logBadge" style="background: #94a3b8; color: white; border-radius: 10px; padding: 1px 6px; font-size: 10px; font-weight: bold;">0</span>
@@ -2479,7 +2479,22 @@
     </div>
 
     <!-- 差し込み印刷制御JavaScript (キャッシュ回避用パラメータ付与) -->
-    <script src="app.js?v=87"></script>
+    <script src="app.js?v=88"></script>
+    <script>
+    // v88: 旧サービスワーカーが新しい index.html に古い app.js を返したときの自己修復。
+    // 画面（index.html）とJSの版が食い違っていたら、SWとキャッシュを消して1回だけ再読み込みする。
+    (function () {
+        var EXPECTED = "88";
+        var actual = (typeof APP_VERSION !== "undefined") ? APP_VERSION : "";
+        if (navigator.onLine === false) return; // オフライン時はキャッシュを消さない
+        if (actual === EXPECTED) { try { sessionStorage.removeItem("hp_version_heal"); } catch (e) {} return; }
+        try { if (sessionStorage.getItem("hp_version_heal") === EXPECTED) return; sessionStorage.setItem("hp_version_heal", EXPECTED); } catch (e) { return; }
+        var jobs = [];
+        if ("serviceWorker" in navigator) jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); }));
+        if (window.caches) jobs.push(caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); }));
+        Promise.all(jobs).catch(function () {}).then(function () { location.reload(); });
+    })();
+    </script>
 
 </body>
 </html>

@@ -3,11 +3,11 @@
 // ASSETS_TO_CACHE 内の app.js?v=（この下） / index.html の <script src="app.js?v="> /
 // index.html フッターの表示バージョン の5箇所を必ず揃えること。
 // 揃えないと、端末に古いGASコード（gas_script.js）が配られ続ける事故になる。
-const CACHE_NAME = 'honou-print-next-v87-1';
+const CACHE_NAME = 'honou-print-next-v88-1';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
-  './app.js?v=87',
+  './app.js?v=88',
   './letter.html',
   './gas_script.js',
   './templates_config.json',
@@ -105,8 +105,12 @@ self.addEventListener('fetch', (event) => {
   // （gas_script.js の場合、オフライン時に「GASコードをコピー」が機能しなくなる）。
   // 注意: ignoreSearch はクエリ違いを同一視するため、./app.js?v=84 と ?v=83 も同一視されるが、
   // CACHE_NAME が上がれば activate で古いキャッシュごと削除されるため実害はない。
+  // v88: まずクエリ込みの完全一致で探す。ignoreSearch で先に探すと、新しい index.html が
+  // app.js?v=新 を要求したときに旧SWのキャッシュから app.js?v=旧 が返り、
+  // 新しい画面に古いJSが載って新機能のボタンが動かない不具合になる。
+  // ignoreSearch はオフライン時（ネットワーク失敗時）の最後の手段としてだけ使う。
   event.respondWith(
-    caches.match(event.request, { ignoreSearch: true }).then((cached) => {
+    caches.match(event.request).then((cached) => {
       return cached || fetch(event.request).then((response) => {
         // エラー応答（404等）をキャッシュに固定化しない
         if (response.ok) {
@@ -114,7 +118,7 @@ self.addEventListener('fetch', (event) => {
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
         }
         return response;
-      });
+      }).catch(() => caches.match(event.request, { ignoreSearch: true }));
     })
   );
 });
