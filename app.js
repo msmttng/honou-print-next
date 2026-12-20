@@ -3064,7 +3064,16 @@ function syncFieldEditLayer() {
         const sel = key === fieldEditSelected;
         box.style.borderStyle = sel ? "solid" : "dashed";
         box.style.zIndex = sel ? "2" : "1";
-        box.querySelectorAll("[data-mode]").forEach((h) => { h.style.display = sel ? "flex" : "none"; });
+        // ハンドルの当たり判定は最大32px。枠が小さい（全体表示で幅30mm≒25px 等）と左右ハンドルが
+        // 枠の中央まで覆い「移動」のつもりが幅変更になるため、枠の短辺の1/3以下に縮める。
+        const boxPx = Math.min(rect.width / vp.width * cv.offsetWidth, rect.height / vp.height * cv.offsetHeight);
+        const hs = Math.max(8, Math.min(32, Math.floor(boxPx / 3)));
+        box.querySelectorAll("[data-mode]").forEach((h) => {
+            h.style.display = sel ? "flex" : "none";
+            h.style.width = hs + "px";
+            h.style.height = hs + "px";
+            h.style.margin = (-hs / 2) + "px 0 0 " + (-hs / 2) + "px";
+        });
         const s = designSettings[currentTemplate][key];
         box.querySelector(".field-edit-tag").textContent = FIELD_EDIT_LABELS[key] + " " + (Number(s.font_size) || 0) + "pt";
     });
@@ -3127,6 +3136,9 @@ function fieldEditChangeFont(delta) {
     fieldEditPushUndo();
     Object.assign(s, applyFieldFontDelta(s, delta));
     fieldEditCommit();
+    // ボタンにフォーカスが残ると直後の Ctrl+Z / 矢印キーが枠に届かないため、選択中の枠へ戻す
+    const box = document.querySelector('.field-edit-box[data-field="' + fieldEditSelected + '"]');
+    if (box) box.focus({ preventScroll: true });
 }
 
 function fieldEditMmPerPx() {
@@ -3172,7 +3184,7 @@ function onFieldEditPointerMove(e) {
         const dxMm = (ev.clientX - d.startX) * d.mmPerPx;
         const dyMm = (ev.clientY - d.startY) * d.mmPerPx;
         if (Math.abs(ev.clientX - d.startX) + Math.abs(ev.clientY - d.startY) > 2) d.moved = true;
-        const centerX = mmFromPt(mmToPt(paperSizeSettings.width) / 2);
+        const centerX = fieldEditCenterXMm();
         const res = applyFieldDrag(d.start, d.mode, dxMm, dyMm, { snap: ev.alt ? 0 : 0.5, centerX });
         Object.assign(designSettings[currentTemplate][d.key], res);
         const guide = document.getElementById("fieldEditCenterGuide");
@@ -3182,6 +3194,16 @@ function onFieldEditPointerMove(e) {
 }
 
 function mmFromPt(pt) { return pt * 25.4 / 72; }
+
+// 用紙中央に相当する設定上のX(mm)。背景OFFかつ原本サイズ≠用紙サイズのときは computeFieldRectPt と同じシフトを考慮する。
+function fieldEditCenterXMm() {
+    const bg = document.getElementById("includeBackground");
+    const includeBackground = bg ? bg.checked : true;
+    if (!includeBackground && templatePageSizes[currentTemplate]) {
+        return mmFromPt(templatePageSizes[currentTemplate].w / 2);
+    }
+    return mmFromPt(mmToPt(paperSizeSettings.width) / 2);
+}
 
 function onFieldEditPointerUp(e) {
     const d = fieldEditDrag;
@@ -3195,10 +3217,16 @@ function onFieldEditPointerUp(e) {
         // 最後の移動量を確定値として反映（rAF未実行分を取りこぼさない）
         const dxMm = (d.lastEvent.clientX - d.startX) * d.mmPerPx;
         const dyMm = (d.lastEvent.clientY - d.startY) * d.mmPerPx;
-        const centerX = mmFromPt(mmToPt(paperSizeSettings.width) / 2);
+        const centerX = fieldEditCenterXMm();
         Object.assign(designSettings[currentTemplate][d.key], applyFieldDrag(d.start, d.mode, dxMm, dyMm, { snap: d.lastEvent.alt ? 0 : 0.5, centerX }));
     }
-    if (!d.moved) { fieldEditUndoStack.pop(); syncFieldEditLayer(); return; }
+    if (!d.moved) {
+        // クリック程度の微小な動き: 途中のrAFで書き換えた値を開始時に戻す（未保存のまま値がずれるのを防ぐ）
+        Object.assign(designSettings[currentTemplate][d.key], d.start);
+        fieldEditUndoStack.pop();
+        syncFieldEditLayer();
+        return;
+    }
     fieldEditCommit();
 }
 
@@ -6697,6 +6725,20 @@ document.addEventListener("keydown", (e) => {
     }
 
     if (!isMod) return;
+
+    // 位置調整モード中の Ctrl+Z: テキスト入力欄の外なら枠の「元に戻す」に使う。
+    // （放置するとブラウザ標準の取り消しが直前に入力した氏名欄などを巻き戻してしまう）
+    if (fieldEditMode && (e.key === "z" || e.key === "Z") && !e.shiftKey) {
+        const ae = document.activeElement;
+        const tag = ae ? ae.tagName : "";
+        const isText = ae && (ae.isContentEditable || tag === "TEXTAREA" || tag === "SELECT" ||
+            (tag === "INPUT" && !["button", "checkbox", "radio", "submit", "reset", "range", "color", "file"].includes((ae.type || "").toLowerCase())));
+        if (!isText) {
+            e.preventDefault();
+            fieldEditUndo();
+            return;
+        }
+    }
 
     const k = e.key.toLowerCase();
     // Ctrl+K: リピーター過去検索を開く
