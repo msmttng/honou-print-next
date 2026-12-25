@@ -235,7 +235,7 @@ if (pdfjsLib) {
 
 // --- 定数・グローバル変数 ---
 const FONT_URL = "hgs_gyoshotai.ttf"; // HGS行書体（TTCから抽出したTTF形式）を使用
-const APP_VERSION = "88"; // index.html の <script src="app.js?v=XX"> と同期させること
+const APP_VERSION = "89"; // index.html の <script src="app.js?v=XX"> と同期させること
 // 注: templates_config.json が実行時設定の正本。取得失敗時のみ app.js の getFallbackConfig() にフォールバックする。
 
 let currentTemplate = "10000en";
@@ -548,37 +548,55 @@ function updateEmptyCheckStyle() {
     }
 }
 
-// 非破壊的フォームクリア
-function clearFormNonDestructive() {
-    lastClearedFormData = {
-        name: document.getElementById("nameInput") ? document.getElementById("nameInput").value : "",
-        bagNo: document.getElementById("bagNoInput") ? document.getElementById("bagNoInput").value : "",
-        address: document.getElementById("addressInput") ? document.getElementById("addressInput").value : "",
-        kana: document.getElementById("kanaInput") ? document.getElementById("kanaInput").value : "",
-        amount: document.getElementById("amountInput") ? document.getElementById("amountInput").value : "",
-        honorific: document.getElementById("honorificSelect") ? document.getElementById("honorificSelect").value : "殿",
-        emptyCheck: document.getElementById("emptyCheck") ? document.getElementById("emptyCheck").checked : false,
+// フォームの入力内容をまるごと控える（「元に戻す」「取り消す」用）
+function captureFormData() {
+    const val = (id, fallback = "") => {
+        const el = document.getElementById(id);
+        return el ? el.value : fallback;
+    };
+    const emptyCheck = document.getElementById("emptyCheck");
+    return {
+        name: val("nameInput"),
+        bagNo: val("bagNoInput"),
+        address: val("addressInput"),
+        kana: val("kanaInput"),
+        amount: val("amountInput"),
+        amountSelect: val("amountSelect"),
+        honorific: getCurrentFormHonorific(),
+        emptyCheck: !!(emptyCheck && emptyCheck.checked),
         template: currentTemplate
     };
+}
 
-    clearForm();
+// captureFormData() で控えた内容をフォームへ戻す
+function restoreFormData(data) {
+    if (!data) return;
+    // 台紙の切り替えは金額欄を初期化することがあるため、必ず最初に行う
+    if (data.template) selectTemplate(data.template);
+    const set = (id, value) => {
+        const el = document.getElementById(id);
+        if (el) el.value = value;
+    };
+    set("nameInput", data.name);
+    set("bagNoInput", data.bagNo);
+    set("addressInput", data.address);
+    set("kanaInput", data.kana);
+    set("amountInput", data.amount);
+    set("amountSelect", data.amountSelect);
+    applyHonorificToForm(data.honorific);
+    const emptyCheck = document.getElementById("emptyCheck");
+    if (emptyCheck) {
+        emptyCheck.checked = data.emptyCheck;
+        updateEmptyCheckStyle();
+    }
+    triggerAutoUpdate();
+}
 
-    showToastWithAction("入力をクリアしました", "元に戻す", function() {
-        if (lastClearedFormData) {
-            if (document.getElementById("nameInput")) document.getElementById("nameInput").value = lastClearedFormData.name;
-            if (document.getElementById("bagNoInput")) document.getElementById("bagNoInput").value = lastClearedFormData.bagNo;
-            if (document.getElementById("addressInput")) document.getElementById("addressInput").value = lastClearedFormData.address;
-            if (document.getElementById("kanaInput")) document.getElementById("kanaInput").value = lastClearedFormData.kana;
-            if (document.getElementById("amountInput")) document.getElementById("amountInput").value = lastClearedFormData.amount;
-            if (document.getElementById("honorificSelect")) document.getElementById("honorificSelect").value = lastClearedFormData.honorific;
-            if (document.getElementById("emptyCheck")) {
-                document.getElementById("emptyCheck").checked = lastClearedFormData.emptyCheck;
-                updateEmptyCheckStyle();
-            }
-            if (lastClearedFormData.template) selectTemplate(lastClearedFormData.template);
-            triggerAutoUpdate();
-        }
-    });
+// 非破壊的フォームクリア
+function clearFormNonDestructive() {
+    lastClearedFormData = captureFormData();
+    clearForm(true);
+    showToastWithAction("入力をクリアしました", "元に戻す", () => restoreFormData(lastClearedFormData));
 }
 
 // 奉納袋番号の採番ロジック（一本化）: MMDD-NNN 形式。
@@ -988,6 +1006,42 @@ async function idbPutRecord(record) {
     return new Promise((resolve, reject) => {
         const tx = db.transaction(STORE_RECORDS, "readwrite");
         tx.objectStore(STORE_RECORDS).put(record);
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error);
+    });
+}
+
+// 送信したときの内容から変わっていない場合だけ「同期済み」にする。
+// 送信中（GASの応答待ちの数秒間）に編集・取り消しされた記録を、古い内容で上書きして
+// 消してしまわないよう、読み取りと書き込みを1つのトランザクションで行う。
+async function idbMarkSyncedIfUnchanged(sentRecord) {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_RECORDS, "readwrite");
+        const store = tx.objectStore(STORE_RECORDS);
+        let marked = false;
+        const req = store.get(sentRecord.id);
+        req.onsuccess = () => {
+            const current = req.result;
+            if (!current || current.sync !== "pending") return;
+            if (recordFingerprint(current) !== recordFingerprint(sentRecord)) return;
+            current.sync = "synced";
+            store.put(current);
+            marked = true;
+        };
+        tx.oncomplete = () => resolve(marked);
+        tx.onerror = () => reject(tx.error);
+    });
+}
+
+// レコードIDの付け替え（旧IDの削除と新IDの保存を同時に行い、片方だけ残る状態を作らない）
+async function idbRekeyRecord(oldId, record) {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_RECORDS, "readwrite");
+        const store = tx.objectStore(STORE_RECORDS);
+        store.delete(oldId);
+        store.put(record);
         tx.oncomplete = resolve;
         tx.onerror = () => reject(tx.error);
     });
@@ -1514,6 +1568,96 @@ function parsePrintedStatus(val) {
     return true;
 }
 
+// スプレッドシートに送る項目だけを並べた比較用の文字列（送信中に変更されたかの判定に使う）
+function recordFingerprint(r) {
+    return JSON.stringify([
+        String(r.name ?? ""), String(r.amount ?? ""), String(r.template ?? ""),
+        String(r.bagNo ?? ""), String(r.address ?? ""), String(r.kana ?? ""),
+        String(r.date ?? ""), r.printed === false
+    ]);
+}
+
+// シート側のIDがまだ分からない記録かどうか。
+// ID列が空の行から取り込んだ記録には端末内だけの仮ID（rec_res_…）が付いている。
+// 仮IDのまま送信すると、シートに同じ人の行が増えたり、削除が効かなかったりするため、
+// GASが行にIDを振り、受信時に対応付けできるまで送信を保留する。
+function needsCloudId(r) {
+    return !!r && String(r.id).startsWith("rec_res_") && !r.cloudIdKnown;
+}
+
+// 日時以外の内容が同じ行かどうかを見分けるためのキー
+function cloudContentKey(r) {
+    return JSON.stringify([
+        String(r.name ?? "").trim(), String(r.amount ?? ""),
+        String(r.bagNo ?? ""), String(r.address ?? "")
+    ]);
+}
+
+// シートの行と端末の記録を対応付ける（行の順番や位置には頼らない）。
+// cloudRows: [{ cloudId, time(ミリ秒|null), name, amount, bagNo, address }]
+// 戻り値: matches[i] = cloudRows[i] に対応する端末の記録（無ければ null）
+//         surplus    = 過去の行ずれで二重に取り込まれた、余分な端末の記録
+function reconcileCloudRows(localList, cloudRows) {
+    const byId = new Map(localList.map(r => [String(r.id), r]));
+    const matches = cloudRows.map(c => (c.cloudId && byId.get(String(c.cloudId))) || null);
+    const used = new Set(matches.filter(Boolean));
+
+    // 取り込み時の内容（cloudKey / cloudTime）を優先する。無ければ現在の内容で照合する
+    const contentOf = r => r.cloudKey || cloudContentKey(r);
+    const timeOf = r => {
+        if (r.cloudTime !== undefined) return r.cloudTime;
+        const d = r.date ? new Date(r.date) : null;
+        return d && !isNaN(d) ? d.getTime() : null;
+    };
+    const datedKey = (time, content) => time + "|" + content;
+
+    const byDated = new Map();
+    const byContent = new Map();
+    const push = (map, key, r) => { if (!map.has(key)) map.set(key, []); map.get(key).push(r); };
+    localList
+        .filter(r => !used.has(r) && needsCloudId(r))
+        // 二重に取り込まれている場合は、利用者が編集・削除した方を優先して対応付ける
+        .sort((a, b) => (a.sync === "synced" ? 1 : 0) - (b.sync === "synced" ? 1 : 0))
+        .forEach(r => {
+            push(byDated, datedKey(timeOf(r), contentOf(r)), r);
+            // 日時が空の行から取り込んだ記録（旧版は取り込み時刻が入っている）
+            if (r.cloudTime === undefined || r.cloudTime === null) push(byContent, contentOf(r), r);
+        });
+    const take = (map, key) => {
+        const r = (map.get(key) || []).find(x => !used.has(x));
+        if (r) used.add(r);
+        return r || null;
+    };
+
+    const cloudDatedKeys = new Set();
+    cloudRows.forEach((c, i) => {
+        if (c.time === null) return;
+        const key = datedKey(c.time, cloudContentKey(c));
+        cloudDatedKeys.add(key);
+        if (!matches[i]) matches[i] = take(byDated, key);
+    });
+    const surplus = [];
+    for (const key of cloudDatedKeys) {
+        for (const r of byDated.get(key) || []) {
+            if (!used.has(r) && r.sync === "synced") { surplus.push(r); used.add(r); }
+        }
+    }
+    cloudRows.forEach((c, i) => {
+        if (c.time === null && !matches[i]) matches[i] = take(byContent, cloudContentKey(c));
+    });
+    return { matches, surplus };
+}
+
+// ID列が空の行に付ける仮IDを決める。行番号は使わない（行の削除・並べ替えでIDが変わるため）。
+// 内容が完全に同じ行だけ、usedIds と重ならないよう連番で区別する。
+function provisionalIdForRow(timestamp, name, amount, bagNo, address, usedIds) {
+    let n = 0;
+    let id = stableIdFromRow(timestamp, name, amount, bagNo, address, n);
+    while (usedIds.has(id)) id = stableIdFromRow(timestamp, name, amount, bagNo, address, ++n);
+    usedIds.add(id);
+    return id;
+}
+
 // --- クラウド名簿レコードの非破壊マージ判定 ---
 // localRec: ローカルIndexedDBの既存レコード（墓標 pending_delete 含む、無ければ null）
 // cloudRec: クラウド由来レコード（printedExplicit: クラウド側に印刷列の値があったか）
@@ -1537,12 +1681,15 @@ function mergeCloudRecord(localRec, cloudRec) {
         nextPrinted = (localRec.printed === false) ? false : true;
     }
 
+    // シートに「読み仮名」列が無いと常に空で届くため、端末で入力済みの読み仮名を空で消さない
+    const nextKana = String(cloudRec.kana ?? "") || String(localRec.kana ?? "");
+
     const changed =
         String(localRec.name ?? "") !== String(cloudRec.name ?? "") ||
         String(localRec.amount ?? "") !== String(cloudRec.amount ?? "") ||
         String(localRec.bagNo ?? "") !== String(cloudRec.bagNo ?? "") ||
         String(localRec.address ?? "") !== String(cloudRec.address ?? "") ||
-        String(localRec.kana ?? "") !== String(cloudRec.kana ?? "") ||
+        String(localRec.kana ?? "") !== nextKana ||
         (localRec.printed === false) !== (nextPrinted === false);
 
     if (!changed) {
@@ -1554,11 +1701,12 @@ function mergeCloudRecord(localRec, cloudRec) {
         amount: cloudRec.amount,
         bagNo: cloudRec.bagNo,
         address: cloudRec.address,
-        kana: cloudRec.kana,
+        kana: nextKana,
         template: cloudRec.template || localRec.template,
         printed: nextPrinted,
         sync: "synced"
     });
+    if (cloudRec.cloudKey) updated.cloudKey = cloudRec.cloudKey;
     return { action: "update", record: updated };
 }
 
@@ -1858,6 +2006,10 @@ async function loadDbRecords() {
                 return false;
             }
             return true;
+        });
+        // v88以前に取り込んだ仮IDの記録には照合用のキーが無い。編集される前の内容を控えておく
+        dbRecords.forEach(r => {
+            if (needsCloudId(r) && !r.cloudKey && r.sync === "synced") r.cloudKey = cloudContentKey(r);
         });
         // デフォルトで日時昇順（古い順）に揃える
         dbRecords.sort((a, b) => {
@@ -3442,27 +3594,36 @@ async function validateAndConfirmBeforePrint() {
 // 印刷完了後の自動登録・袋番号更新・2ボタントースト（領収書印刷 / 取り消す）
 async function finalizeAfterPrint(nameInput) {
     if (!nameInput) return null;
+    const wasEditing = !!editingRecordId;
+    const formBeforePrint = captureFormData();
     const savedRecord = await saveRecordSilent();
     if (savedRecord) {
+        commitBagNoUsage(savedRecord.bagNo);
+        // 次の方の受付に前の方の住所・読み仮名が残らないよう、フォームを空に戻す
+        clearForm(true);
+
         const bagMsg = savedRecord.bagNo ? `（袋番号 ${savedRecord.bagNo}）` : "";
         const snapshot = Object.assign({}, savedRecord);
-        showToastWithActions(
-            `「${nameInput}」さんを名簿に保存しました${bagMsg}`,
-            [
-                {
-                    label: "このまま領収書を印刷",
-                    primary: true,
-                    onClick: () => printReceiptSingle(snapshot)
-                },
-                {
-                    label: "取り消す",
-                    onClick: () => deleteRecordById(snapshot.id)
+        const actions = [
+            {
+                label: "このまま領収書を印刷",
+                primary: true,
+                onClick: () => printReceiptSingle(snapshot)
+            }
+        ];
+        // 既存の記録を直して印刷したときは「取り消す」を出さない（元の記録ごと消えてしまうため）
+        if (!wasEditing) {
+            actions.push({
+                label: "取り消す",
+                onClick: async () => {
+                    await deleteRecordById(snapshot.id);
+                    // 打ち直せるよう入力を戻す。すでに次の方を入力中なら触らない
+                    const nameEl = document.getElementById("nameInput");
+                    if (nameEl && !nameEl.value.trim() && !editingRecordId) restoreFormData(formBeforePrint);
                 }
-            ],
-            8000
-        );
-        commitBagNoUsage(savedRecord.bagNo);
-        setDefaultBagNo(true);
+            });
+        }
+        showToastWithActions(`「${nameInput}」さんを名簿に保存しました${bagMsg}`, actions, 8000);
     }
     return savedRecord;
 }
@@ -3691,9 +3852,9 @@ function saveRecord(showNotice = true) {
             });
         }
         
-        editingRecordId = null;
-        updateEditModeUI(null);
-        
+        // 次の方の受付に前の方の住所・読み仮名が残らないよう、保存後はフォームを空に戻す
+        clearForm(true);
+
         if (showNotice) {
             const bagMsg = bagNoInput ? `（袋番号 ${bagNoInput}）` : "";
             showToast("名簿のデータを更新しました！" + bagMsg);
@@ -3716,7 +3877,9 @@ function saveRecord(showNotice = true) {
 
         dbRecords.unshift(newRecord); // メモリ上(UI表示用)に追加
         commitBagNoUsage(newRecord.bagNo); // 使用済み番号をローカルカウンタへ反映
-        setDefaultBagNo(true); // 次の番号へ自動で繰り上げ
+        // 次の方の受付に前の方の住所・読み仮名が残らないよう、登録後はフォームを空に戻す
+        // （袋番号も clearForm 内で次の番号へ繰り上がる）
+        clearForm(true);
 
         // IndexedDBへ保存し、同期を試行する
         idbPutRecord(newRecord).then(() => {
@@ -4418,7 +4581,8 @@ async function mobilePrintAirPrint() {
 })();
 
 // --- フォームのクリア ---
-function clearForm() {
+// silent=true のときは完了トーストを出さない（登録・印刷後の自動クリア用）
+function clearForm(silent = false) {
     editingRecordId = null;
     updateEditModeUI(null);
     
@@ -4435,7 +4599,7 @@ function clearForm() {
         updateEmptyCheckStyle();
     }
     updatePreview();
-    showToast("フォームをクリアしました");
+    if (!silent) showToast("フォームをクリアしました");
 }
 
 // --- HTMLエスケープ (型安全＆表記揺れ吸収版) ---
@@ -4551,15 +4715,43 @@ async function buildSuggestData() {
 // - CORSで応答を検証し、GASが success を返した場合のみ同期済みにする
 //   （旧実装の no-cors は失敗検知ができず、静かなデータ欠損の原因だった）
 let isPushingPendings = false; // 多重実行ガード (online/visibilitychange の同時発火対策)
+let pushAgainRequested = false; // 送信中に新しい変更が入ったら、終わったあとにもう一度送る
+let lastHeldPullAt = 0;         // ID待ちの記録のために受信を試みた最終時刻
+let heldNoticeShown = false;    // ID待ちのお知らせは起動ごとに1回だけ出す
+const recentlySyncedAt = new Map(); // 送信が済んだ記録のID → 時刻（受信中の古い応答で巻き戻さないため）
 async function pushPendingRecords() {
-    if (!navigator.onLine || !gasUrl || isPushingPendings || gasAuthBlocked || !gasSettingsLoaded) return;
+    if (!navigator.onLine || !gasUrl || gasAuthBlocked || !gasSettingsLoaded) return;
+    if (isPushingPendings) {
+        pushAgainRequested = true;
+        return;
+    }
     isPushingPendings = true;
+    pushAgainRequested = false;
+    let failed = false;
 
     try {
-        const pendings = await idbGetPendingRecords();
-        const pendingDeletes = await idbGetPendingDeletes();
+        let pendings = await idbGetPendingRecords();
+        let pendingDeletes = await idbGetPendingDeletes();
 
         updateSyncBadge(pendings.length + pendingDeletes.length);
+
+        // 仮IDの記録があれば、先に受信してシート側のIDと対応付ける
+        if ([...pendings, ...pendingDeletes].some(needsCloudId) && Date.now() - lastHeldPullAt > 60000) {
+            lastHeldPullAt = Date.now();
+            await pullNewRecordsFromGAS(true);
+            pendings = await idbGetPendingRecords();
+            pendingDeletes = await idbGetPendingDeletes();
+        }
+        const heldCount = [...pendings, ...pendingDeletes].filter(needsCloudId).length;
+        if (heldCount > 0) {
+            console.warn(`シート側のIDが未確定のため ${heldCount}件の送信を保留しています`);
+            if (!heldNoticeShown) {
+                heldNoticeShown = true;
+                showToast(`以前の名簿への変更 ${heldCount}件は、二重登録を防ぐため送信を保留しています（GASの更新後に自動で送信します）`);
+            }
+        }
+        pendings = pendings.filter(r => !needsCloudId(r));
+        pendingDeletes = pendingDeletes.filter(r => !needsCloudId(r));
         if (pendings.length === 0 && pendingDeletes.length === 0) return;
 
         console.log(`未送信データ ${pendings.length}件 / 削除待ち ${pendingDeletes.length}件 を同期開始...`);
@@ -4589,15 +4781,12 @@ async function pushPendingRecords() {
 
             try {
                 await postToGas(payload); // success応答を確認できた場合のみ次へ進む
-                record.sync = "synced";
-                await idbPutRecord(record);
-
-                const memRec = dbRecords.find(r => r.id === record.id);
-                if (memRec) memRec.sync = "synced";
+                await markRecordSent(record);
                 successCount++;
             } catch (e) {
                 console.warn("GAS同期に失敗しました。レコードは未送信のまま保持し、以降は中断します:", e);
-                if (e.code === "unauthorized") { handleGasAuthError(); break; }
+                failed = true;
+                if (e.code === "unauthorized") handleGasAuthError();
                 break;
             }
         }
@@ -4606,11 +4795,13 @@ async function pushPendingRecords() {
         for (const record of pendingDeletes) {
             try {
                 await postToGas({ id: record.id, action: "delete", token: token });
+                recentlySyncedAt.set(String(record.id), Date.now());
                 await idbDeleteRecord(record.id);
                 successCount++;
             } catch (e) {
                 console.warn("GAS削除同期に失敗しました。墓標は保持し、以降は中断します:", e);
-                if (e.code === "unauthorized") { handleGasAuthError(); break; }
+                failed = true;
+                if (e.code === "unauthorized") handleGasAuthError();
                 break;
             }
         }
@@ -4622,7 +4813,27 @@ async function pushPendingRecords() {
         if (successCount > 0) await markSynced();
     } finally {
         isPushingPendings = false;
+        if (pushAgainRequested && !failed) {
+            pushAgainRequested = false;
+            pushPendingRecords();
+        }
     }
+}
+
+// 1件の送信成功を端末側に反映する。送信中に編集・取り消しされていた場合は
+// 未送信のまま残し、次の送信で最新の内容（または削除）を届ける。
+async function markRecordSent(sentRecord) {
+    recentlySyncedAt.set(String(sentRecord.id), Date.now());
+    const marked = await idbMarkSyncedIfUnchanged(sentRecord);
+    if (!marked) {
+        pushAgainRequested = true;
+        return false;
+    }
+    const memRec = dbRecords.find(r => r.id === sentRecord.id);
+    if (memRec && memRec.sync === "pending" && recordFingerprint(memRec) === recordFingerprint(sentRecord)) {
+        memRec.sync = "synced";
+    }
+    return true;
 }
 
 // GAS認証エラー発生時の処理：以降の同期を止め、トークン修正を促す
@@ -4835,6 +5046,7 @@ async function restoreFromGAS() {
         await idbClearAllRecords();
 
         let count = 0;
+        const usedIds = new Set(records.map(r => String(r.id || "")).filter(Boolean));
         for (let i = 0; i < records.length; i++) {
             const r = records[i];
             const nm = String(r.name ?? "").trim();
@@ -4844,7 +5056,7 @@ async function restoreFromGAS() {
             const bag = String(r.bagNo ?? "");
             const addr = String(r.address ?? "");
             const amt = String(r.amount ?? "");
-            const recordId = r.id || stableIdFromRow(String(r.timestamp || ""), nm, amt, bag, addr, i);
+            const recordId = r.id ? String(r.id) : provisionalIdForRow(String(r.timestamp || ""), nm, amt, bag, addr, usedIds);
 
             const record = {
                 id: recordId,
@@ -4856,8 +5068,11 @@ async function restoreFromGAS() {
                 address: addr,
                 kana: String(r.kana ?? ""),
                 printed: parsePrintedStatus(r.printed),
+                cloudIdKnown: !!r.id,
+                cloudTime: parsedDate ? parsedDate.getTime() : null,
                 sync: "synced"
             };
+            record.cloudKey = cloudContentKey(record);
             await idbPutRecord(record);
             count++;
         }
@@ -4897,6 +5112,7 @@ async function pullNewRecordsFromGAS(silent = false) {
 
     try {
         const fetchUrl = withAuthParam(gasUrl + (gasUrl.includes("?") ? "&" : "?") + "mode=restore&t=" + Date.now());
+        const pullStartedAt = Date.now();
         const response = await fetch(fetchUrl);
         const data = await response.json();
         if (data.error) {
@@ -4908,50 +5124,92 @@ async function pullNewRecordsFromGAS(silent = false) {
         const cloudList = data.records || [];
         // 墓標(pending_delete)や未送信(pending)を含め、ローカルの全レコードを取得して非破壊マージする
         const allLocal = await idbGetAllRecords();
-        const localMap = new Map(allLocal.map(rec => [String(rec.id), rec]));
+        const memById = new Map(dbRecords.map(rec => [String(rec.id), rec]));
+        // 画面側の記録の方が新しい（保存処理の途中のことがある）ため、あればそちらを使う
+        const localList = allLocal.map(rec =>
+            rec.sync === "pending_delete" ? rec : (memById.get(String(rec.id)) || rec));
+
+        const cloudRows = [];
+        for (const r of cloudList) {
+            const nm = String(r.name ?? "").trim();
+            if (!nm || nm.startsWith("¥") || nm.startsWith("\\") || nm.startsWith("合計") || nm.startsWith("物品まとめ")) continue;
+            const parsedDate = parseFlexibleDate(r.timestamp);
+            cloudRows.push({
+                raw: r,
+                cloudId: r.id ? String(r.id) : "",
+                time: parsedDate ? parsedDate.getTime() : null,
+                name: nm,
+                amount: String(r.amount ?? ""),
+                bagNo: String(r.bagNo ?? ""),
+                address: String(r.address ?? "")
+            });
+        }
+        const { matches, surplus } = reconcileCloudRows(localList, cloudRows);
+        const usedIds = new Set([...localList.map(r => String(r.id)), ...cloudRows.map(c => c.cloudId).filter(Boolean)]);
 
         let addedCount = 0;
         let addedUnprintedCount = 0;
         let updatedCount = 0;
+        let resolvedPending = false;
 
-        for (let i = 0; i < cloudList.length; i++) {
-            const r = cloudList[i];
-            const nm = String(r.name ?? "").trim();
-            if (!nm || nm.startsWith("¥") || nm.startsWith("\\") || nm.startsWith("合計") || nm.startsWith("物品まとめ")) continue;
+        // 過去の行ずれで二重に取り込まれた記録を片付ける（内容・日時がシートの行と完全に同じものだけ）
+        for (const extra of surplus) {
+            await idbDeleteRecord(extra.id);
+            dbRecords = dbRecords.filter(x => x.id !== extra.id);
+            updatedCount++;
+        }
 
-            const parsedDate = parseFlexibleDate(r.timestamp);
-            const bag = String(r.bagNo ?? "");
-            const addr = String(r.address ?? "");
-            const amt = String(r.amount ?? "");
-            const recordId = String(r.id || stableIdFromRow(String(r.timestamp || ""), nm, amt, bag, addr, i));
+        for (let i = 0; i < cloudRows.length; i++) {
+            const c = cloudRows[i];
+            const r = c.raw;
+            // 受信を始めたあとに送信が済んだ記録は、この応答の方が古いので触らない
+            if (c.cloudId && (recentlySyncedAt.get(c.cloudId) || 0) >= pullStartedAt) continue;
+
+            const existing = matches[i];
+            // 受信処理の途中で利用者が削除した記録を復活させない
+            if (existing && existing.sync !== "pending_delete" && !dbRecords.some(x => x.id === existing.id)) continue;
+
+            // 仮IDの記録に、シート側の正式なIDを反映する
+            if (existing && c.cloudId && needsCloudId(existing)) {
+                const oldId = existing.id;
+                existing.id = c.cloudId;
+                existing.cloudIdKnown = true;
+                if (editingRecordId === oldId) editingRecordId = c.cloudId;
+                await idbRekeyRecord(oldId, existing);
+                if (existing.sync !== "synced") resolvedPending = true;
+                updatedCount++;
+            }
+
             const rawPrinted = r.printed;
             const printedExplicit = rawPrinted !== undefined && rawPrinted !== null && String(rawPrinted).trim() !== "";
+            const recordId = existing ? String(existing.id)
+                : (c.cloudId || provisionalIdForRow(String(r.timestamp || ""), c.name, c.amount, c.bagNo, c.address, usedIds));
             const cloudRec = {
                 id: recordId,
-                date: (parsedDate || new Date()).toISOString(),
-                template: inferRecordTemplate({ templateType: r.templateType, amount: amt }),
-                name: nm,
-                amount: amt,
-                bagNo: bag,
-                address: addr,
+                date: new Date(c.time !== null ? c.time : Date.now()).toISOString(),
+                template: inferRecordTemplate({ templateType: r.templateType, amount: c.amount }),
+                name: c.name,
+                amount: c.amount,
+                bagNo: c.bagNo,
+                address: c.address,
                 kana: String(r.kana ?? ""),
                 printed: parsePrintedStatus(rawPrinted),
                 printedExplicit: printedExplicit,
+                cloudIdKnown: !!c.cloudId,
+                cloudTime: c.time,
+                cloudKey: cloudContentKey(c),
                 sync: "synced"
             };
 
-            const existing = localMap.get(recordId) || null;
             const res = mergeCloudRecord(existing, cloudRec);
 
             if (res.action === "add") {
                 await idbPutRecord(res.record);
-                localMap.set(recordId, res.record);
                 dbRecords.push(res.record);
                 addedCount++;
                 if (res.record.printed === false) addedUnprintedCount++;
             } else if (res.action === "update") {
                 await idbPutRecord(res.record);
-                localMap.set(recordId, res.record);
                 const memIdx = dbRecords.findIndex(x => String(x.id) === recordId);
                 if (memIdx !== -1) {
                     dbRecords[memIdx] = res.record;
@@ -4961,6 +5219,7 @@ async function pullNewRecordsFromGAS(silent = false) {
                 updatedCount++;
             }
         }
+        if (resolvedPending) setTimeout(pushPendingRecords, 0); // 保留していた変更を送信する
 
         if (addedCount > 0 || updatedCount > 0) {
             renderTable();
@@ -5972,6 +6231,10 @@ async function sendSingleQueueItem(id, kind) {
     const all = await idbGetAllRecords();
     const record = all.find(r => r.id === id);
     if (!record) return;
+    if (needsCloudId(record)) {
+        showToast("以前の名簿への変更は、二重登録を防ぐため GAS の更新後に送信されます", "error");
+        return;
+    }
 
     showToast(`${record.name || ""}様 のデータを送信中...`);
 
@@ -5981,6 +6244,7 @@ async function sendSingleQueueItem(id, kind) {
 
         if (kind === "delete") {
             await postToGas({ id: record.id, action: "delete", token: token });
+            recentlySyncedAt.set(String(record.id), Date.now());
             await idbDeleteRecord(record.id);
         } else {
             let templateTypeStr = "フリー用";
@@ -5999,10 +6263,7 @@ async function sendSingleQueueItem(id, kind) {
                 printed: record.printed === false ? "未印刷" : "印刷済",
                 token: token
             });
-            record.sync = "synced";
-            await idbPutRecord(record);
-            const memRec = dbRecords.find(r => r.id === record.id);
-            if (memRec) memRec.sync = "synced";
+            await markRecordSent(record);
         }
 
         const remaining = (await idbGetPendingRecords()).length + (await idbGetPendingDeletes()).length;

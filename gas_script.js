@@ -63,6 +63,73 @@ function isSummaryLabel(v) {
   return t.indexOf("合計") === 0 || t.indexOf("物品まとめ") === 0;
 }
 
+/**
+ * ID列が空の行にIDを振る。
+ * IDが無い行は、アプリから編集・再印刷すると別の行として追加され、削除も効かないため。
+ * 既にIDがある行と、ID以外の列には触らない。
+ */
+function backfillIds(sheet) {
+  var C = resolveCols(sheet);
+  if (!C.id) return;
+  var last = getRealDataLastRow(sheet);
+  if (last < 2) return;
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return; // 書き込み中なら次回の受信で振る
+  try {
+    last = getRealDataLastRow(sheet); // ロック待ちの間に行が増減した場合に備えて取り直す
+    if (last < 2) return;
+    var rows = sheet.getRange(2, 1, last - 1, Math.max(sheet.getLastColumn(), 8)).getValues();
+    for (var i = 0; i < rows.length; i++) {
+      if (pick(rows[i], C.id).toString().trim() !== "") continue;
+      if (pick(rows[i], C.name).toString().trim() === "") continue;
+      sheet.getRange(i + 2, C.id).setValue("row_" + Utilities.getUuid());
+    }
+    SpreadsheetApp.flush();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * 金額・物品欄の文字列を円に直す。金額と言い切れないもの（「御神酒三本」「ビール券５枚」等）は 0。
+ * 「金壱萬圓也」「¥5,000」「5000 [空]」「3万円」などに対応。
+ */
+function amountToNumber(v) {
+  var s = (v === null || v === undefined) ? "" : v.toString();
+  s = s.normalize("NFKC").replace(/\[空\]/g, "").replace(/[¥\\,円圓圆金也\s]/g, "");
+  if (s === "") return 0;
+  if (/^\d+$/.test(s)) return parseInt(s, 10);
+  if (!/^[\d零〇一二三四五伍六七八九壱弐参十拾什百佰陌千阡万萬億]+$/.test(s)) return 0;
+
+  var digits = { "零":0, "〇":0, "一":1, "二":2, "三":3, "四":4, "五":5, "伍":5, "六":6, "七":7, "八":8, "九":9, "壱":1, "弐":2, "参":3 };
+  var small = { "十":10, "拾":10, "什":10, "百":100, "佰":100, "陌":100, "千":1000, "阡":1000 };
+  var big = { "万":10000, "萬":10000, "億":100000000 };
+  var total = 0, section = 0, number = 0;
+  for (var i = 0; i < s.length; i++) {
+    var ch = s[i];
+    if (/\d/.test(ch)) number = number * 10 + parseInt(ch, 10);
+    else if (digits[ch] !== undefined) number = digits[ch];
+    else if (small[ch]) { section += (number || 1) * small[ch]; number = 0; }
+    else { total += ((section + number) || 1) * big[ch]; section = 0; number = 0; }
+  }
+  return total + section + number;
+}
+
+/** 「空」（中身の無い袋）のタグが付いているか */
+function hasEmptyTag(v) {
+  return /\[空\]/.test((v === null || v === undefined ? "" : v.toString()).normalize("NFKC"));
+}
+
+/** 日時セル（Date型・文字列のどちらでも）を "yyyy/M/d" にそろえる。読めなければ "" */
+function dayKey(v) {
+  if (Object.prototype.toString.call(v) === "[object Date]") {
+    return isNaN(v.getTime()) ? "" : Utilities.formatDate(v, "Asia/Tokyo", "yyyy/M/d");
+  }
+  var s = (v === null || v === undefined) ? "" : v.toString();
+  var m = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+  return m ? Number(m[1]) + "/" + Number(m[2]) + "/" + Number(m[3]) : "";
+}
+
 /** 解決済み列で1行分の値を取り出すヘルパー */
 function pick(row, colIdx) {
   if (!colIdx || colIdx > row.length) return "";
@@ -100,6 +167,7 @@ function doGet(e) {
     let records = [];
     const sheet = ss.getSheetByName("履歴");
     if (sheet) {
+      backfillIds(sheet);
       const hLastRow = getRealDataLastRow(sheet);
       const C = resolveCols(sheet);
       const width = Math.max(sheet.getLastColumn(), 8);
@@ -249,11 +317,7 @@ function doPost(e) {
     }
 
     // [空] タグや物品名はすべて専用列 (D列: 金額［空］/物品) へ振り分ける
-    const isItemTag = rawAmount.indexOf("[空]") !== -1 || rawAmount.indexOf("［空］") !== -1 || rawAmount.indexOf("空") !== -1;
-    const cleanedAmt = rawAmount.replace(/[¥\\,円金也\s]/g, "");
-    const isPureNumber = /^\d+$/.test(cleanedAmt);
-    const isKanjiMoney = /[壱弐参四五六七八九十拾百千阡万萬円]/.test(rawAmount);
-    const isItem = isItemTag || (!isPureNumber && !isKanjiMoney && rawAmount !== "");
+    const isItem = rawAmount !== "" && (hasEmptyTag(rawAmount) || amountToNumber(rawAmount) === 0);
 
     const amountCell = (isItem && C.item) ? "" : rawAmount;
     const itemCell   = (isItem && C.item) ? rawAmount : (C.item ? "" : null);
@@ -305,38 +369,9 @@ function setupHeaders(sheet) {
 
 // 原形文字列から表示専用の数値化金額（例: ¥10,000）へパース
 function parseAmountToDisplay(valStr) {
-  if (!valStr || valStr.includes("[空]") || valStr.includes("空")) return "";
-  
-  let cleaned = valStr.replace(/[¥\\,円金也\s]/g, "");
-  if (/^\d+$/.test(cleaned)) {
-    const num = parseInt(cleaned, 10);
-    return "¥" + num.toLocaleString("ja-JP");
-  }
-  
-  const kanjiMap = { '零':0, '一':1, '二':2, '三':3, '四':4, '五':5, '伍':5, '六':6, '七':7, '八':8, '九':9, '壱':1, '弐':2, '参':3 };
-  const unitMap = { '十':10, '拾':10, '百':100, '佰':100, '千':1000, '阡':1000, '万':10000, '萬':10000 };
-  
-  let total = 0, section = 0, number = 0;
-  for (let i = 0; i < cleaned.length; i++) {
-    const char = cleaned[i];
-    if (kanjiMap[char] !== undefined) {
-      number = kanjiMap[char];
-    } else if (/\d/.test(char)) {
-      number = parseInt(char, 10);
-    } else if (unitMap[char] !== undefined) {
-      const unit = unitMap[char];
-      if (unit === 10000) {
-        section = (section + number) * unit;
-        total += section;
-        section = 0;
-      } else {
-        section += (number === 0 ? 1 : number) * unit;
-      }
-      number = 0;
-    }
-  }
-  total += section + number;
-  return total > 0 ? "¥" + total.toLocaleString("ja-JP") : "";
+  if (!valStr || hasEmptyTag(valStr)) return "";
+  const num = amountToNumber(valStr);
+  return num > 0 ? "¥" + num.toLocaleString("ja-JP") : "";
 }
 
 // 実際のデータ最終行を取得（E列のID・D列のデータ・合計行除外）
@@ -389,7 +424,8 @@ function updateSummaryRow(sheet) {
   }
   
   if (dataLastRow >= 2) {
-    let totalAmount = 0;
+    let moneyTotal = 0;
+    let emptyTotal = 0, emptyCount = 0;
     let itemsList = [];
     
     const C = resolveCols(sheet);
@@ -398,19 +434,18 @@ function updateSummaryRow(sheet) {
     for (let i = 0; i < data.length; i++) {
       const amtCell  = pick(data[i], C.amount).toString();
       const itemCell = pick(data[i], C.item).toString();
-      let rawAmt = amtCell.trim() ? amtCell : itemCell;
-      const dispAmt = pick(data[i], C.disp).toString();
-      
-      const hasLeadingNum = /^\s*[0-9,]+\s*[\[［]空/.test(rawAmt);
-      const num = parseInt((dispAmt || rawAmt).replace(/[¥\\,円金也\s]/g, ""), 10);
-      const isMoney = !isNaN(num) && num > 0 &&
-                      (hasLeadingNum || (!rawAmt.includes("[空]") && !rawAmt.includes("［空］")));
-      if (isMoney) {
-        totalAmount += num;
+      const rawAmt = amtCell.trim() ? amtCell : itemCell;
+      const num = amountToNumber(rawAmt);
+      if (num > 0 && hasEmptyTag(rawAmt)) {
+        emptyTotal += num;
+        emptyCount++;
+      } else if (num > 0) {
+        moneyTotal += num;
       } else if (rawAmt.trim() !== "") {
         itemsList.push(rawAmt.trim());
       }
     }
+    const totalAmount = moneyTotal + emptyTotal;
     
     const summaryRow1 = dataLastRow + 3;
     const summaryRow2 = summaryRow1 + 1;
@@ -418,6 +453,9 @@ function updateSummaryRow(sheet) {
     // 合計金額行
     sheet.getRange(summaryRow1, 2).setValue("合計金額").setFontWeight("bold").setHorizontalAlignment("right");
     sheet.getRange(summaryRow1, 3).setValue("¥" + totalAmount.toLocaleString("ja-JP")).setFontWeight("bold").setHorizontalAlignment("right");
+    if (C.item && emptyCount > 0) {
+      sheet.getRange(summaryRow1, C.item).setValue(`（内 金額¥${moneyTotal.toLocaleString("ja-JP")} ／ 空 ${emptyCount}件 ¥${emptyTotal.toLocaleString("ja-JP")}）`);
+    }
     if (C.disp) sheet.getRange(summaryRow1, C.disp).setValue("¥" + totalAmount.toLocaleString("ja-JP")).setFontWeight("bold").setHorizontalAlignment("right");
     sheet.getRange(summaryRow1, 1, 1, width).setBackground("#D6E4F2")
                                          .setBorder(true, false, false, false, false, false, "#2E5C8A", SpreadsheetApp.BorderStyle.DOUBLE);
@@ -462,13 +500,12 @@ function updateDashboardSheet(ss) {
     const width = Math.max(historySheet.getLastColumn(), 8);
     const rawData = historySheet.getRange(2, 1, dataLastRow - 1, width).getValues();
     for (let r = 0; r < rawData.length; r++) {
-      const dateVal = pick(rawData[r], C.ts).toString();
+      const day = dayKey(pick(rawData[r], C.ts));
       let rawAmt = pick(rawData[r], C.amount).toString();
       if (!rawAmt.trim()) rawAmt = pick(rawData[r], C.item).toString();
-      const dispAmt = pick(rawData[r], C.disp).toString();
       
-      const num = parseInt((dispAmt || rawAmt).replace(/[¥\\,円金也\s]/g, ""), 10);
-      const isNum = !isNaN(num) && num > 0 && !rawAmt.includes("[空]") && !rawAmt.includes("空");
+      const num = amountToNumber(rawAmt);
+      const isNum = num > 0 && !hasEmptyTag(rawAmt);
       
       allCount++;
       if (isNum) {
@@ -482,12 +519,12 @@ function updateDashboardSheet(ss) {
         breakdown["物品（[空]等）"].count++;
       }
       
-      if (dateVal.includes(todayStr)) {
+      if (day === todayStr) {
         todayCount++;
         if (isNum) todayTotal += num;
         if (!isNum && rawAmt !== "") todayItemsCount++;
       }
-      if (dateVal.includes(monthStr)) {
+      if (day.indexOf(monthStr + "/") === 0) {
         monthCount++;
         if (isNum) monthTotal += num;
       }
@@ -509,6 +546,7 @@ function updateDashboardSheet(ss) {
 
   // 値の更新
   dSheet.getRange("A4:F4").setValue("最終更新日時: " + Utilities.formatDate(now, "Asia/Tokyo", "yyyy年MM月dd日 HH:mm:ss"));
+  dSheet.getRange("C6:D6").setValue("📅 今月の奉納 (" + monthStr + ")");
   dSheet.getRange("A7:B7").setValue("¥" + todayTotal.toLocaleString("ja-JP"));
   dSheet.getRange("A8:B8").setValue(`奉納件数: ${todayCount}件 (物品: ${todayItemsCount}件)`);
   dSheet.getRange("C7:D7").setValue("¥" + monthTotal.toLocaleString("ja-JP"));

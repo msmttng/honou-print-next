@@ -1,7 +1,7 @@
 {
   "scripts": {
     "test": "vitest run",
-    "test:e2e": "node tests/smoke.spec.mjs"
+    "test:e2e": "node tests/smoke.spec.mjs && node tests/sync.spec.mjs"
   },
   "dependencies": {
     "jsdom": "^29.1.1",

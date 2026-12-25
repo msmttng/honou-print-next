@@ -119,6 +119,13 @@ async function main() {
         // 自然に reject させる（app.js は .catch でこれを想定済み）。
         await page.route("**/sw.js", (route) => route.abort());
 
+        // 外部通信はすべて遮断する。app.js には本番GASのURLが既定値で入っているため、
+        // 遮断しないと通信できる環境ではテストが本番の名簿へつながってしまう。
+        await page.route(
+            (url) => url.hostname !== "localhost" && url.hostname !== "127.0.0.1",
+            (route) => route.abort()
+        );
+
         page.on("pageerror", (err) => {
             pageErrors.push(String(err && err.stack ? err.stack : err));
         });
